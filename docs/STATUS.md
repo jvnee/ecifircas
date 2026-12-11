@@ -5,7 +5,7 @@ being tested locally before replacing that release's installer.
 
 ## Native playback
 
-serein adds a Windows audio output and a Bluetooth audio profile. Its service
+ecifircas adds a Windows audio output and a Bluetooth audio profile. Its service
 encodes LDAC in the background while Windows keeps the adapter and pairing.
 The desktop app handles setup, settings and diagnostics.
 

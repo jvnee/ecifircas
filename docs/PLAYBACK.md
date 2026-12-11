@@ -71,7 +71,7 @@ their original tier and order. LDAC remains lossy at every setting.
 
 ### LDAC encoder
 
-Settings offers Sony AOSP and serein's independent encoder. Both use the same
+Settings offers Sony AOSP and ecifircas's independent encoder. Both use the same
 negotiated Bluetooth format and quality controls. Sony AOSP is optional and
 requires the matching bundled DLL; the service reports a missing backend instead
 of silently substituting another one. The choice is saved for each device.
@@ -79,7 +79,7 @@ of silently substituting another one. The choice is saved for each device.
 The Sony wrapper produces identical output to upstream `libldacBT` for the tested
 tone/transient fixtures at four sample rates and three quality tiers, including
 live tier changes. This is an offline adapter check. The existing listening and
-recovery results use serein's encoder; Sony receiver acceptance remains pending.
+recovery results use ecifircas's encoder; Sony receiver acceptance remains pending.
 
 ## Stability trials and desktop controls
 
@@ -93,7 +93,7 @@ the settings from immediately before that step. Trial choices are applied to the
 service, so exiting the app leaves them saved. Finish or undo before exiting.
 
 Automatic output switching is optional. Choose a fallback output before enabling
-it. While the desktop helper runs, it selects serein when the headphones are
+it. While the desktop helper runs, it selects ecifircas when the headphones are
 ready and returns to the fallback after disconnection. A manual Windows output
 change suspends switching until the next disconnect. Communications and app-specific
 routes are unchanged. The playback service itself does not need the helper.
@@ -148,7 +148,7 @@ whether WASAPI converts its sample rate, the processing depth and the negotiated
 Bluetooth format. These values come from capture and transmission telemetry.
 The app does not inspect music files or claim to know a streaming service's
 source codec or bitrate. Windows may have already mixed or converted the source
-before serein receives it. Reading the path does not require antivirus changes.
+before ecifircas receives it. Reading the path does not require antivirus changes.
 
 ## Headphone noise controls
 

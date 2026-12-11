@@ -27,6 +27,6 @@ SBC and AAC; it cannot be used to test aptX or aptX HD. See
 
 LDAC is lossy at every preset. Selecting 24- or 32-bit PCM input does not make it
 lossless. Settings in the local build can select the Sony AOSP encoder or
-serenecore, serein's independent encoder. The Sony wrapper matches upstream output in the
+serenecore, ecifircas's independent encoder. The Sony wrapper matches upstream output in the
 tested offline cases. Sony AOSP also passed XM5 playback at all four sample rates, app-closed service restart, adapter replug and sleep/wake. Earlier listening results use serenecore. aptX and aptX HD use [libfreeaptx](../vendor/aptx); Opus uses
 [Xiph.Org libopus](../vendor/opus). See [codec sources and licenses](CODEC_LICENSES.md).

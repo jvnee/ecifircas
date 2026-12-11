@@ -1,7 +1,7 @@
-<img src="docs/assets/hero-white.svg" width="100%" alt="The serein wordmark centered on white with a softly animated audio waveform.">
+<img src="docs/assets/hero-white.svg" width="100%" alt="The ecifircas wordmark centered on white with a softly animated audio waveform.">
 
 <p align="center">
-  <a href="https://github.com/jvnee/serein/releases/latest"><img src="docs/assets/download.svg" width="265" height="59" alt="Download for Windows"></a>
+  <a href="https://github.com/jvnee/ecifircas/releases/latest"><img src="docs/assets/download.svg" width="265" height="59" alt="Download for Windows"></a>
   <a href="docs/SETUP.md"><img src="docs/assets/guide.svg" width="265" height="59" alt="Read the setup guide"></a>
 </p>
 
@@ -12,12 +12,15 @@
   <a href="docs/COMPATIBILITY.md">Compatibility</a>
 </p>
 
-serein sends Windows audio to your Bluetooth headphones, with control over the
+ecifircas sends Windows audio to your Bluetooth headphones, with control over the
 codec and listening settings. Native playback keeps Windows Bluetooth available
 and runs through a background service, so the app can stay closed. A separate
 USB mode takes over one supported adapter.
 
-**Windows 11 x64 preview.** The screenshots below show serein’s current desktop interface. Native playback requires Test Mode and Secure Boot off. USB playback requires a supported adapter and administrator approval for adapter takeover. [Read before installing](docs/SIGNING.md).
+**Windows 11 x64 preview.** The screenshots below show ecifircas’s current desktop interface. Native playback requires Test Mode and Secure Boot off. USB playback requires a supported adapter and administrator approval for adapter takeover. [Read before installing](docs/SIGNING.md).
+
+Downloads from before the rename keep their original filenames and Windows
+audio-device names. Use the names included in your download.
 
 ## The desktop app
 
@@ -29,13 +32,13 @@ These screens show the current interface with example readings. Noise controls
 have been tested with the Sony WH-1000XM5; availability depends on the headphone
 and playback mode.
 
-<img src="docs/assets/desktop-playback-light.png" width="100%" alt="The serein desktop in white, showing quality, noise control and audio format settings. A demonstration view with example readings.">
+<img src="docs/assets/desktop-playback-light.png" width="100%" alt="The ecifircas desktop in white, showing quality, noise control and audio format settings. A demonstration view with example readings.">
 
 <details>
 <summary>Compare the dark and light themes</summary>
 <br>
 
-<img src="docs/assets/desktop-themes.png" width="100%" alt="The serein playback controls in dark and white themes.">
+<img src="docs/assets/desktop-themes.png" width="100%" alt="The ecifircas playback controls in dark and white themes.">
 
 [Dark theme](docs/assets/desktop-playback-dark.png) · [Light theme](docs/assets/desktop-playback-light.png)
 
@@ -82,7 +85,7 @@ These controls are not yet in the published preview installer.
 | | Native playback | USB playback |
 | --- | --- | --- |
 | With the window closed | The Windows service continues playback | The USB player continues in the tray |
-| Setup | Test-signed native drivers; Test Mode and Secure Boot off | Supported USB radio; no serein native driver or Test Mode needed |
+| Setup | Test-signed native drivers; Test Mode and Secure Boot off | Supported USB radio; no ecifircas native driver or Test Mode needed |
 | Start here | [Native setup](docs/SETUP.md) | [USB setup](docs/USB_SETUP.md) |
 
 For native playback, pair your headphones in Windows, install the native preview,
@@ -100,7 +103,7 @@ switching; older downloads must be restored before changing playback paths.
 
 <img src="docs/assets/setup-steps.svg" width="100%" alt="Native setup: pair in Windows, install native playback and choose its Windows audio output.">
 
-<img src="docs/assets/connection.svg" width="100%" alt="An animated illustration of native audio moving from Windows through serein and Windows Bluetooth to headphones. Not live status.">
+<img src="docs/assets/connection.svg" width="100%" alt="An animated illustration of native audio moving from Windows through ecifircas and Windows Bluetooth to headphones. Not live status.">
 
 </details>
 
@@ -148,7 +151,7 @@ physical testing; the catalog enables guarded connection attempts.
 Read the [compatibility notes](docs/COMPATIBILITY.md) before choosing a download.
 If playback fails, try a safe preset and use the app's report. Add your headphone
 model, radio hardware ID and what you heard, then review it before sharing a
-[compatibility report](https://github.com/jvnee/serein/issues/new?template=compatibility.yml).
+[compatibility report](https://github.com/jvnee/ecifircas/issues/new?template=compatibility.yml).
 
 For cutouts or silence, start with the [short troubleshooting guide](docs/TROUBLESHOOTING.md).
 
@@ -168,7 +171,7 @@ and the drivers are in `driver/windows`. See [build status](docs/STATUS.md),
 [feature status](docs/FEATURE_STATUS.md) and the [driver interface](docs/DRIVER_IOCTL.md).
 
 Issues and pull requests are welcome. Report security concerns privately using
-[SECURITY.md](SECURITY.md). serein's own code uses the [MIT license](LICENSE);
+[SECURITY.md](SECURITY.md). ecifircas's own code uses the [MIT license](LICENSE);
 third-party components retain their [own licenses](docs/CODEC_LICENSES.md).
 
 </details>

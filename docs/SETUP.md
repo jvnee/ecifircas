@@ -1,8 +1,8 @@
-# Set up serein
+# Set up ecifircas
 
 This preview adds a Windows audio output for headphones that support LDAC.
 Once installed, a background service reconnects when you turn the headphones on.
-You can close the installer and the serein app.
+You can close the installer and the ecifircas app.
 
 ## What you need
 
@@ -24,7 +24,7 @@ Skip this section if Test Mode is already enabled.
 
 Test Mode relaxes Windows driver-signature enforcement. Secure Boot normally
 prevents enabling it. Use this preview only on a PC where you accept that change.
-Do not disable antivirus or memory integrity to install serein. If your PC
+Do not disable antivirus or memory integrity to install ecifircas. If your PC
 blocks the preview, keep your existing audio driver.
 
 If device encryption or BitLocker is enabled, save your recovery key before
@@ -40,7 +40,7 @@ changing firmware settings. A Secure Boot change can trigger recovery.
 
 3. Restart Windows. A Test Mode watermark usually appears on the desktop.
 
-serein does not change these boot settings for you. Microsoft's
+ecifircas does not change these boot settings for you. Microsoft's
 [test-signing documentation](https://learn.microsoft.com/windows-hardware/drivers/install/the-testsigning-boot-configuration-option)
 explains how Windows handles this setting.
 
@@ -48,7 +48,7 @@ explains how Windows handles this setting.
 
 1. Pair your headphones in Windows Bluetooth settings and leave them turned on.
 2. Download the native setup EXE from
-   [Releases](https://github.com/jvnee/serein/releases/tag/v0.1.0-preview.4).
+   [Releases](https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.4).
 3. Open the EXE and select your headphones. Read the test-certificate notice,
    check the consent box, and choose **Install native playback**. Approve the
    Windows administrator prompt.
@@ -57,7 +57,7 @@ explains how Windows handles this setting.
 5. Play music. If Windows requested a restart, restart before testing playback.
 
 Setup verifies the bundled files, adds the two local test certificates, installs
-the selected headset audio profile and serein output, and registers the background service.
+the selected headset audio profile and ecifircas output, and registers the background service.
 Your Bluetooth radio keeps its Windows driver. Other Bluetooth devices stay on
 the Windows stack. The EXE is unsigned, so Windows may show an unknown-publisher
 warning. Check the release's SHA-256 checksum before deciding whether to run it.
@@ -73,7 +73,7 @@ normally. Windows connects the headset and the background service starts LDAC.
 The app can stay closed. Windows volume and mute control the output.
 
 After a restart, sign in, start your music, and turn the headphones on. There is
-no need to open serein or approve an administrator prompt for each session.
+no need to open ecifircas or approve an administrator prompt for each session.
 
 To use speakers or wired headphones, select that output in Windows Sound.
 
@@ -81,13 +81,13 @@ To use speakers or wired headphones, select that output in Windows Sound.
 
 Open the same EXE and choose **Remove playback**. Approve the administrator
 prompt and restart Windows. Setup stops and removes the background service,
-restores the Microsoft headset audio profile, and removes the serein audio device.
+restores the Microsoft headset audio profile, and removes the ecifircas audio device.
 
 The local test certificates and staged driver packages remain installed after
 removal. They may still be in use until restart. This preview does not
 automatically delete them or change Secure Boot.
 
-Once serein is removed, run this in an administrator terminal to turn Test Mode
+Once ecifircas is removed, run this in an administrator terminal to turn Test Mode
 off, then restart:
 
 ```cmd
@@ -115,9 +115,9 @@ updates are not installed silently.
 - Turn the headphones off for ten seconds, then on again.
 - If setup fails, check the log location shown by the setup window. Read the message
   before retrying. If Windows requests a restart, restart first.
-- If Windows cannot pair your headphones, restore/remove serein before changing the
+- If Windows cannot pair your headphones, restore/remove ecifircas before changing the
   pairing. Avoid switching between old WinUSB builds and this native preview.
 
 Report your Windows build, adapter hardware ID, headset model, and the error
-message in a [GitHub issue](https://github.com/jvnee/serein/issues). Remove
+message in a [GitHub issue](https://github.com/jvnee/ecifircas/issues). Remove
 Bluetooth addresses, account names, and other personal details from logs first.

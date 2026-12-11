@@ -12,7 +12,7 @@ Extract the whole desktop bundle first. Keep its folders together so the mode bu
 
 USB playback does not require the native test-signed drivers, Windows Test Mode, or disabling Secure Boot. It does need a supported Bluetooth controller and administrator approval to change that controller's driver. Some controllers need firmware initialization that this preview does not yet provide.
 
-The selected adapter belongs to serein while USB playback runs. Other Bluetooth devices using that adapter will disconnect. Closing the window keeps playback in the tray. **Stop playback**, **Restore Windows Bluetooth**, or **Exit and stop USB playback** returns the adapter to Windows.
+The selected adapter belongs to ecifircas while USB playback runs. Other Bluetooth devices using that adapter will disconnect. Closing the window keeps playback in the tray. **Stop playback**, **Restore Windows Bluetooth**, or **Exit and stop USB playback** returns the adapter to Windows.
 
 ## Switching modes
 
@@ -20,7 +20,7 @@ In **Settings → Connection → Playback mode**, choose **Use USB** or **Use na
 
 Switching from native pauses its service and restores the headphone's Microsoft audio profile. The installed native drivers and audio endpoint remain available for switching back. Windows may require a restart for a driver change; the app stops the handoff if that happens.
 
-Switching back stops USB playback, disables its sign-in playback task if enabled, and verifies adapter recovery before resuming the native service. If native playback has never been installed, the native setup window opens instead. Native mode still requires the test-signing setup described in [the setup guide](https://github.com/jvnee/serein/blob/main/docs/SETUP.md).
+Switching back stops USB playback, disables its sign-in playback task if enabled, and verifies adapter recovery before resuming the native service. If native playback has never been installed, the native setup window opens instead. Native mode still requires the test-signing setup described in [the setup guide](https://github.com/jvnee/ecifircas/blob/main/docs/SETUP.md).
 
 USB pairing can replace the headphone's saved Windows key. If Windows cannot reconnect afterward, remove that headphone's old Windows pairing and pair it again. A changed headset entry may need native setup again. Switching modes cannot guarantee that both separate pairing keys remain valid.
 

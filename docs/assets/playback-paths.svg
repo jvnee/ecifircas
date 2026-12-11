@@ -7,6 +7,6 @@ text{font-family:'Segoe UI',Arial,sans-serif;fill:#242426}.title{font-size:42px;
 </style>
 <rect x="1" y="1" width="1438" height="416" rx="32" fill="#FAFAF9" stroke="#E1E1DF"/><text x="64" y="88" class="title">Two paths. One place to tune.</text>
 <path d="M64 125H1376" stroke="#DFDFDB"/>
-<text x="64" y="194" class="value">Native</text><text x="302" y="185" class="body">Your Windows Bluetooth driver stays in charge.</text><text x="302" y="225" class="small">Windows audio output → serein service → Windows Bluetooth → headphones</text>
+<text x="64" y="194" class="value">Native</text><text x="302" y="185" class="body">Your Windows Bluetooth driver stays in charge.</text><text x="302" y="225" class="small">Windows audio output → ecifircas service → Windows Bluetooth → headphones</text>
 <path d="M64 261H1376" stroke="#DFDFDB"/>
-<text x="64" y="325" class="value">USB</text><text x="302" y="316" class="body">serein controls one supported adapter while you listen.</text><text x="302" y="356" class="small">Windows output capture → USB engine → selected adapter → headphones</text></svg>
+<text x="64" y="325" class="value">USB</text><text x="302" y="316" class="body">ecifircas controls one supported adapter while you listen.</text><text x="302" y="356" class="small">Windows output capture → USB engine → selected adapter → headphones</text></svg>

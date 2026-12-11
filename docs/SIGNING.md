@@ -1,11 +1,11 @@
 # Driver signing and Test Mode
 
-The native serein preview needs Test Mode. It has local test signatures on
+The native ecifircas preview needs Test Mode. It has local test signatures on
 both kernel drivers. Those signatures identify the test package; Microsoft has
 not approved it for normal Windows deployment.
 
 If you turn Test Mode off and restart, expect Windows to block these drivers.
-Remove native serein and restore the Windows headset driver first.
+Remove native ecifircas and restore the Windows headset driver first.
 
 ## Secure Boot
 
@@ -14,14 +14,14 @@ kernel drivers through Test Mode. Keep it off while using that preview. The
 installer does not change the setting for you.
 
 The USB app can run with Secure Boot on. It uses Microsoft's
-existing signed WinUSB driver and assigns the Bluetooth adapter to serein.
+existing signed WinUSB driver and assigns the Bluetooth adapter to ecifircas.
 The two paths have different driver requirements. The next desktop bundle has
 mode-switch controls; with an older download, restore the current playback path
 before using the other app.
 
 ## What the certificate does
 
-The native installer asks before adding serein's local test certificates to the
+The native installer asks before adding ecifircas's local test certificates to the
 machine certificate stores. They let Windows verify the bundled test signatures
 while Test Mode is enabled. Their private keys are discarded during packaging.
 They are not Microsoft production signatures.
@@ -36,7 +36,7 @@ signing.
 A user-mode Bluetooth stack can use Microsoft's already-signed WinUSB driver.
 That avoids distributing a new Bluetooth kernel driver, but assigns the radio to
 the application. Windows Bluetooth cannot use that radio until it is restored.
-serein's USB app does this. The native preview keeps the radio on
+ecifircas's USB app does this. The native preview keeps the radio on
 its Windows driver and installs an audio profile plus an audio output.
 
 Choose the native preview in Test Mode or the USB app with its adapter handoff.

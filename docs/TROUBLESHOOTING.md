@@ -5,8 +5,8 @@ remove a pairing just to test a different quality setting.
 
 ## Start with the output
 
-For native playback, select the installed serein output in Windows Sound.
-For USB playback, play through your usual Windows output, which serein captures.
+For native playback, select the installed ecifircas output in Windows Sound.
+For USB playback, play through your usual Windows output, which ecifircas captures.
 Check Windows volume, mute and the music player's progress indicator first.
 
 If the app says a driver must be restored, finish that recovery before starting
@@ -51,6 +51,6 @@ report, where available. Review it before sharing. Add:
   farther from the adapter.
 - What improved or worsened it during the listening check.
 
-Use the [playback issue form](https://github.com/jvnee/serein/issues/new?template=playback.yml).
+Use the [playback issue form](https://github.com/jvnee/ecifircas/issues/new?template=playback.yml).
 Do not include Bluetooth addresses, pairing keys, serial numbers or raw captures.
 If the app cannot open, the same details can be entered manually.

@@ -1,6 +1,6 @@
 # Codec sources and licenses
 
-serein's independent LDAC encoder is implemented in [ldac-core](../crates/ldac-core).
+ecifircas's independent LDAC encoder is implemented in [ldac-core](../crates/ldac-core).
 The local native build also has an optional Sony AOSP LDAC backend, selected in
 Settings. The independent LDAC decoder remains a test tool. See the
 [bitstream notes](LDAC_BITSTREAM.md) for the independent encoder's limits.
@@ -9,12 +9,12 @@ The optional USB fallback build loads its third-party encoders as separate DLLs.
 
 | DLL | Code | Source and terms |
 | --- | --- | --- |
-| `openldac-sbc.dll` | Google libSBC with the serein wrapper | [Apache 2.0 source and license](../vendor/sbc) |
+| `openldac-sbc.dll` | Google libSBC with the ecifircas wrapper | [Apache 2.0 source and license](../vendor/sbc) |
 | `openldac-aptx.dll` | libfreeaptx | [LGPL 2.1-or-later source and license](../vendor/aptx) |
-| `openldac-opus.dll` | Xiph.Org libopus 1.6.1 with the serein wrapper | [BSD license and verified source build](../vendor/opus) |
-| `serein-sony-ldac.dll` | Sony AOSP libldac with a separate serein adapter | [Apache 2.0 license, notices and pinned source](../vendor/sony-ldac) |
-| `serein-aac.dll` | FDK-AAC 2.0.3 with a separate serein adapter | [FDK-AAC terms and complete source bundle](../vendor/fdk-aac) |
-| `serein-lhdc-v5.dll` | Portable LHDC V5 encoder with a separate serein adapter | [Apache 2.0 and KISS FFT BSD-3-Clause notices, pinned source](../vendor/lhdc-v5) |
+| `openldac-opus.dll` | Xiph.Org libopus 1.6.1 with the ecifircas wrapper | [BSD license and verified source build](../vendor/opus) |
+| `serein-sony-ldac.dll` | Sony AOSP libldac with a separate ecifircas adapter | [Apache 2.0 license, notices and pinned source](../vendor/sony-ldac) |
+| `serein-aac.dll` | FDK-AAC 2.0.3 with a separate ecifircas adapter | [FDK-AAC terms and complete source bundle](../vendor/fdk-aac) |
+| `serein-lhdc-v5.dll` | Portable LHDC V5 encoder with a separate ecifircas adapter | [Apache 2.0 and KISS FFT BSD-3-Clause notices, pinned source](../vendor/lhdc-v5) |
 
 The published native Windows release uses the project's LDAC encoder. The local
 development build also uses `openldac-sbc.dll` for native SBC and SBC XQ, with its

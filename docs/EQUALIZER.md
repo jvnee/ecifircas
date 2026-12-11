@@ -1,6 +1,6 @@
 # Equalizer in the local development build
 
-serein's parametric EQ processes stereo PCM before Bluetooth encoding. It works
+ecifircas's parametric EQ processes stereo PCM before Bluetooth encoding. It works
 independently of the selected native codec. The published preview installer does
 not include this EQ yet.
 
@@ -32,8 +32,8 @@ Equalizer APO. The supported subset is `Preamp` and `PK`, `LSC`, `HSC`, `HPQ`,
 and `LPQ` filters with Q. Include files, expressions and device commands are
 rejected. Exporting does not install or activate APO.
 
-Choose one processing route for a curve. If APO is already processing the serein
-output, bypass serein's own EQ before loading the same preset in APO. Applying
+Choose one processing route for a curve. If APO is already processing the ecifircas
+output, bypass ecifircas's own EQ before loading the same preset in APO. Applying
 it in both places doubles the effect.
 
 APO must be attached to the intended Windows output to affect playback. Follow

@@ -72,6 +72,6 @@ signed. After the reconnect passed, both kernel services were enabled for Plug a
 does not establish acceptance on other machines.
 
 The current installed service is OpenLDACNativeLab under Program Files. It uses
-the dedicated serein render endpoint rather than capturing unrelated default
+the dedicated ecifircas render endpoint rather than capturing unrelated default
 outputs. The service executable directory allows writes only by Administrators
 and Local System.

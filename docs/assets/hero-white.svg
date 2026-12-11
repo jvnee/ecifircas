@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="520" viewBox="0 0 1440 520" role="img" aria-labelledby="title description">
-<title id="title">serein</title>
-<desc id="description">The serein wordmark on a white field, framed by a softly animated audio waveform.</desc>
+<title id="title">ecifircas</title>
+<desc id="description">The ecifircas wordmark on a white field, framed by a softly animated audio waveform.</desc>
 <defs>
   <style>
     .bar{fill:#e5e5e5;transform-box:fill-box;transform-origin:center;animation:wave 6s ease-in-out infinite alternate}
@@ -49,5 +49,5 @@
   <rect class="bar" x="1300" y="210" width="4" height="92" rx="2"/>
   <rect class="bar" x="1320" y="224" width="4" height="64" rx="2"/>
  </g>
-<text class="wordmark" x="720" y="286" text-anchor="middle">serein</text>
+<text class="wordmark" x="720" y="286" text-anchor="middle">ecifircas</text>
 </svg>

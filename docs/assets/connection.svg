@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="370" viewBox="0 0 1440 370" role="img" aria-labelledby="title">
-<title id="title">Native playback: Windows audio passes through serein and Windows Bluetooth to your headphones. Illustrated flow, not a live status display.</title>
+<title id="title">Native playback: Windows audio passes through ecifircas and Windows Bluetooth to your headphones. Illustrated flow, not a live status display.</title>
 <style>
 text{font-family:'Segoe UI',Arial,sans-serif;fill:#242426}.title{font-size:42px;font-weight:500;letter-spacing:-1px}.body{font-size:23px;fill:#68686E}.small{font-size:19px;fill:#68686E}.value{font-size:31px;font-weight:500}.line{fill:none;stroke:#CDCDCF;stroke-width:1.5}
 .packet{animation:packet 3s ease-in-out infinite}@keyframes packet{0%{opacity:0;transform:translateX(0)}20%,75%{opacity:1}100%{opacity:0;transform:translateX(39px)}}
 @media(prefers-reduced-motion:reduce){svg *{animation:none!important}}
 </style>
 <rect x="1" y="1" width="1438" height="368" rx="32" fill="#FAFAF9" stroke="#E1E1DF"/><text x="64" y="90" class="title">The app can stay closed.</text><text x="66" y="132" class="body">Windows keeps your Bluetooth adapter. The service handles playback.</text><g fill="#FFFFFF" stroke="#E2E2DF"><rect x="64" y="172" width="275" height="114" rx="20"/><rect x="403" y="172" width="275" height="114" rx="20"/><rect x="742" y="172" width="275" height="114" rx="20"/><rect x="1081" y="172" width="295" height="114" rx="20"/></g>
-<g font-size="24" font-weight="500"><text x="88" y="218">Windows audio</text><text x="427" y="218">serein service</text><text x="766" y="218">Windows Bluetooth</text><text x="1105" y="218">Your headphones</text></g>
+<g font-size="24" font-weight="500"><text x="88" y="218">Windows audio</text><text x="427" y="218">ecifircas service</text><text x="766" y="218">Windows Bluetooth</text><text x="1105" y="218">Your headphones</text></g>
 <g class="small"><text x="88" y="253">Volume and mute</text><text x="427" y="253">EQ and encoding</text><text x="766" y="253">Native audio profile</text><text x="1105" y="253">The selected codec</text></g>
 <g fill="none" stroke="#BABAC0" stroke-width="1.5"><path d="M350 229h42m-5-5 5 5-5 5M689 229h42m-5-5 5 5-5 5M1028 229h42m-5-5 5 5-5 5"/></g>
 <g fill="#6E6E75" class="packet"><circle cx="351" cy="229" r="3"/><circle cx="690" cy="229" r="3"/><circle cx="1029" cy="229" r="3"/></g></svg>
