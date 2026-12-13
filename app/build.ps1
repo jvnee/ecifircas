@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string] $OutputDirectory = 'target/ecifircas', [switch] $IncludeOpus, [switch] $IncludeLhdc, [switch]$IncludeSony, [switch]$IncludeAac, [ValidatePattern('^\d+\.\d+\.\d+(-[a-z0-9.]+)?$')][string]$Version='0.1.0-preview.5')
+param([string] $OutputDirectory = 'target/ecifircas', [switch] $IncludeOpus, [switch] $IncludeLhdc, [switch]$IncludeSony, [switch]$IncludeAac, [ValidatePattern('^\d+\.\d+\.\d+(-[a-z0-9.]+)?$')][string]$Version='0.1.0-preview.6')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot

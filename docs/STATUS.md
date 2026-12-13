@@ -1,6 +1,6 @@
 # Build status
 
-The current release is `v0.1.0-preview.5` for Windows 11 x64. It includes the
+The current release is `v0.1.0-preview.6` for Windows 11 x64. It includes the
 updated desktop and native clock-recovery correction. Experimental codecs and
 new hardware combinations still need receiver checks.
 

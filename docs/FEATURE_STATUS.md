@@ -1,6 +1,6 @@
 # Feature status
 
-Preview 5 includes the updated desktop and codec controls. The notes below
+Preview 6 includes the updated desktop and codec controls. The notes below
 separate completed checks from unresolved hardware acceptance. The latest native
 clock-recovery runtime passed a 90-second XM5 check with no new loss/reset
 counters; this does not replace the other checks listed here.

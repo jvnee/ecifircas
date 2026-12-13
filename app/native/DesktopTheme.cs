@@ -7,6 +7,12 @@ using System.Windows.Data;
 using Microsoft.Win32;
 
 internal static class DesktopTheme {
+    static DesktopTheme(){
+        BrandMotion.MotionEnabled=()=>DesktopMotion.Enabled;
+        BrandMotion.TextColor=()=>TextColor;
+        Changed+=BrandMotion.NotifyPaletteChanged;
+        MotionChanged+=BrandMotion.NotifyMotionChanged;
+    }
     static readonly string[] roles={"Window","Surface","Raised","Selected","Text","Muted","Border","Ink","OnInk","Hover","Accent","AccentSoft","AccentText"};
     static readonly string[] light={"#F6F6F5","#FFFFFF","#EFEFEE","#E2E2E0","#181819","#6C6C70","#DEDEDE","#29292B","#FFFFFF","#E9E9E7"};
     static readonly string[] dark={"#141416","#1D1D20","#26262A","#3A3A40","#F2F2F0","#A5A5AC","#36363B","#E2E2E3","#171719","#303035"};

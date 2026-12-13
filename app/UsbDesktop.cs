@@ -31,7 +31,7 @@ internal sealed class UsbDesktop : IDisposable {
     long noiseRevision;
     DateTime nextNoiseRead;
     internal UsbDesktop(Window window,Dashboard engine){
-        this.window=window;this.engine=engine;current=this;
+        this.window=window;this.engine=engine;current=this;engine.KeepInTray=KeepInTray;
         window.Resources["NoiseSnapshot"]=new Func<NoiseSnapshot>(NoiseSnapshot);
         window.Resources["NoiseExchange"]=new Func<int?,Task<NoiseSnapshot>>(async mode=>{long before=noiseRevision;string session=engine.SessionDirectory;await Noise(mode);var result=NoiseSnapshot();if(before==noiseRevision || engine.SessionDirectory!=session || (mode.HasValue && result.Mode!=mode.Value)){result.Available=false;result.Error=noiseMessage ?? "Headphone controls were not confirmed on this USB connection.";}return result;});
         window.Resources["PlaybackPreferences"]=new Func<PlaybackPreferences>(Preferences);
@@ -301,4 +301,39 @@ internal sealed class UsbDesktop : IDisposable {
         if(closing!=null)closing.Close();
     }
     public void Dispose(){timer.Stop();CloseTray();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();if(current==this)current=null;}
+}
+
+internal static partial class Ecifircas {
+    [STAThread]
+    private static int Main(string[] args) {
+        if(args.Length>0 && args[0]=="--telephony-guard")return TelephonyGuardPanel.Run(args);
+        AppDomain.CurrentDomain.UnhandledException+=(sender,eventArgs)=>RecordCrash(eventArgs.ExceptionObject as Exception);
+        Dashboard.SonyProbeFirst=args.Length==1 && args[0]=="--sony-probe-first";
+        var application = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        application.DispatcherUnhandledException+=(sender,eventArgs)=>RecordCrash(eventArgs.Exception);
+        DesktopActivation activation=null;
+        try {
+            bool preview=args.Length==2 && args[0].StartsWith("--snapshot",StringComparison.Ordinal);
+            if(!preview){activation=new DesktopActivation(true);if(activation.Existing){activation.Notify();return 0;}}
+            Window window;
+            window = DesktopMarkup.Load(typeof(Ecifircas).Assembly,"Main.xaml");
+            using (var icon = typeof(Ecifircas).Assembly.GetManifestResourceStream("ecifircas.ico"))
+                window.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(icon, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            MatchCaption(window);
+            DesktopTheme.Attach(window);DesktopMotion.Register(window);
+            var brand = new BrandMotion(window);
+            var controller = new Dashboard(window);
+            if (args.Length == 2 && (args[0] == "--snapshot" || args[0] == "--snapshot-stream" || args[0] == "--snapshot-driver" || args[0] == "--snapshot-windows" || args[0] == "--snapshot-sbc")) {
+                controller.Snapshot(args[1], args[0]);
+                return 0;
+            }
+            var desktop=new UsbDesktop(window,controller);
+            if(activation!=null)activation.Attach(window,desktop.Show);
+            return application.Run(window);
+        } catch (Exception error) {
+            MessageBox.Show(error.Message, "ecifircas", MessageBoxButton.OK, MessageBoxImage.Error);
+            return 1;
+        } finally {if(activation!=null)activation.Dispose();}
+    }
+
 }

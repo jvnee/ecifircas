@@ -31,42 +31,10 @@ internal sealed class Choice {
     public override string ToString(){return Name;}
 }
 
-internal static class Ecifircas {
+internal static partial class Ecifircas {
     internal static readonly string Data = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ecifircas");
     internal static readonly string Bundle = Path.GetDirectoryName(typeof(Ecifircas).Assembly.Location);
-
-    [STAThread]
-    private static int Main(string[] args) {
-        if(args.Length>0 && args[0]=="--telephony-guard")return TelephonyGuardPanel.Run(args);
-        AppDomain.CurrentDomain.UnhandledException+=(sender,eventArgs)=>RecordCrash(eventArgs.ExceptionObject as Exception);
-        Dashboard.SonyProbeFirst=args.Length==1 && args[0]=="--sony-probe-first";
-        var application = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-        application.DispatcherUnhandledException+=(sender,eventArgs)=>RecordCrash(eventArgs.Exception);
-        DesktopActivation activation=null;
-        try {
-            bool preview=args.Length==2 && args[0].StartsWith("--snapshot",StringComparison.Ordinal);
-            if(!preview){activation=new DesktopActivation(true);if(activation.Existing){activation.Notify();return 0;}}
-            Window window;
-            window = DesktopMarkup.Load(typeof(Ecifircas).Assembly,"Main.xaml");
-            using (var icon = typeof(Ecifircas).Assembly.GetManifestResourceStream("ecifircas.ico"))
-                window.Icon = BitmapFrame.Create(icon, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            MatchCaption(window);
-            DesktopTheme.Attach(window);DesktopMotion.Register(window);
-            var brand = new BrandMotion(window);
-            var controller = new Dashboard(window);
-            if (args.Length == 2 && (args[0] == "--snapshot" || args[0] == "--snapshot-stream" || args[0] == "--snapshot-driver" || args[0] == "--snapshot-windows" || args[0] == "--snapshot-sbc")) {
-                controller.Snapshot(args[1], args[0]);
-                return 0;
-            }
-            var desktop=new UsbDesktop(window,controller);
-            if(activation!=null)activation.Attach(window,desktop.Show);
-            return application.Run(window);
-        } catch (Exception error) {
-            MessageBox.Show(error.Message, "ecifircas", MessageBoxButton.OK, MessageBoxImage.Error);
-            return 1;
-        } finally {if(activation!=null)activation.Dispose();}
-    }
 
     internal static string CrashSummary(Exception error){
         var text=new System.Text.StringBuilder();
@@ -102,6 +70,7 @@ internal static class Ecifircas {
 }
 
 internal sealed class Dashboard {
+    internal Func<Window,CancelEventArgs,bool> KeepInTray;
     private readonly Window window;
     private readonly ComboBox adapter, headphones, codecPicker;
     private readonly RadioButton compact, standard, high, depth16, depth24, depth32;
@@ -278,7 +247,7 @@ internal sealed class Dashboard {
         }, HandoffBehavior.SnapshotAndReplace);
     }
 
-    internal T View<T>(string name) where T : class { return (T)window.FindName("UsbEngine_"+name); }
+    internal T View<T>(string name) where T : class { return (T)(window.FindName("UsbEngine_"+name) ?? window.FindName(name)); }
     internal bool Running {get{return worker!=null;}}
     internal bool CanReconnectAudio {get{return worker!=null && action=="play" && !stopping && !WindowsManaged;}}
     internal string LastAudioReconnectToken { get; private set; }
@@ -957,7 +926,7 @@ internal sealed class Dashboard {
     }
 
     private void OnClosing(object sender, CancelEventArgs args) {
-        if(UsbDesktop.KeepInTray(window,args))return;
+        if(KeepInTray!=null && KeepInTray(window,args))return;
         if (worker == null) {
             closed = true;
             timer.Stop();
@@ -1269,4 +1238,22 @@ internal static partial class Devices {
     [DllImport("bthprops.cpl")] private static extern IntPtr BluetoothFindFirstDevice(ref BluetoothSearch search, ref BluetoothDevice device);
     [DllImport("bthprops.cpl")] private static extern bool BluetoothFindNextDevice(IntPtr find, ref BluetoothDevice device);
     [DllImport("bthprops.cpl")] private static extern bool BluetoothFindDeviceClose(IntPtr find);
+}
+
+internal static class UsbAdapterPolicy {
+    static readonly HashSet<string> ids=Load();
+    static HashSet<string> Load(){
+        var result=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using(var resource=typeof(Ecifircas).Assembly.GetManifestResourceStream("controllers.csv")){
+            if(resource==null)throw new InvalidDataException("The USB controller catalog is missing from this app.");
+            using(var reader=new StreamReader(resource)){
+                if(reader.ReadLine()!="vendor,product,family")throw new InvalidDataException("Unsupported USB controller catalog.");
+                string line;while((line=reader.ReadLine())!=null){if(line.Length==0)continue;var fields=line.Split(',');if(fields.Length!=3 || !Regex.IsMatch(fields[0],"^[0-9a-f]{4}$") || !Regex.IsMatch(fields[1],"^[0-9a-f]{4}$") || !result.Add("VID_"+fields[0]+"&PID_"+fields[1]))throw new InvalidDataException("Invalid USB controller catalog.");}
+            }
+        }return result;
+    }
+    internal static bool Matches(string instance){
+        if(instance==null)return false;var match=Regex.Match(instance,@"\AUSB\\(VID_[0-9a-f]{4}&PID_[0-9a-f]{4})\\[A-Za-z0-9&_.-]+\z",RegexOptions.IgnoreCase);
+        return match.Success && ids.Contains(match.Groups[1].Value);
+    }
 }

@@ -12,7 +12,7 @@ $en=[Xml.XmlNamespaceManager]::new($engine.NameTable);$en.AddNamespace('p',$p);$
 # is always composed from the native shell instead of maintaining a second copy.
 $text=$engine.OuterXml
 $names=@($engine.SelectNodes('//*[@x:Name and not(ancestor::p:ControlTemplate)]',$en)|ForEach-Object {$_.GetAttribute('Name',$x)})
-foreach($name in $names){$text=$text.Replace('x:Name="'+$name+'"','x:Name="UsbEngine_'+$name+'"').Replace('ElementName='+$name+'}','ElementName=UsbEngine_'+$name+'}').Replace('ElementName='+$name+',','ElementName=UsbEngine_'+$name+',')}
+foreach($name in $names){if($name -eq 'SbcBitpool'){continue};$text=$text.Replace('x:Name="'+$name+'"','x:Name="UsbEngine_'+$name+'"').Replace('ElementName='+$name+'}','ElementName=UsbEngine_'+$name+'}').Replace('ElementName='+$name+',','ElementName=UsbEngine_'+$name+',')}
 $engine.LoadXml($text)
 $resources=$layout.SelectSingleNode('/p:Window/p:Window.Resources',$ns)
 $legacyResources=$layout.CreateElement('ResourceDictionary',$p)

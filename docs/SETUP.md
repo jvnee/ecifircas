@@ -14,7 +14,7 @@ You can close the installer and the ecifircas app.
   production signature.
 
 Other brands and Windows-compatible adapters are experimental. The installer lets you select a paired Classic Bluetooth audio device and shows its Windows radio. Only the XM5/UGREEN combination has been physically tested.
-The preview 5 build includes automatic and manual LDAC quality, audio
+The preview 6 build includes automatic and manual LDAC quality, audio
 format controls, EQ and HFP Guard. See the download notes for which package has
 completed acceptance checks. LDAC is lossy, including at 990 kbps.
 
@@ -51,7 +51,7 @@ explains how Windows handles this setting.
 
 1. Pair your headphones in Windows Bluetooth settings and leave them turned on.
 2. Download the native setup EXE from
-   [Releases](https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.5).
+   [Releases](https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.6).
 3. Open the EXE and select your headphones. Read the test-certificate notice,
    check the consent box, and choose **Install native playback**. Approve the
    Windows administrator prompt.

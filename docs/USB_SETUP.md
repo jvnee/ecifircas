@@ -1,6 +1,6 @@
 # USB playback
 
-These instructions cover the preview 5 USB and desktop bundle. USB playback is
+These instructions cover the preview 6 USB and desktop bundle. USB playback is
 experimental; check the supported-radio notes before taking over your adapter.
 
 Extract the whole desktop bundle first. Keep its folders together so the mode buttons can find both apps.

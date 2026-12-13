@@ -1,6 +1,6 @@
 # Codecs
 
-The table describes **preview 5**. Experimental codecs need matching receiver
+The table describes **preview 6**. Experimental codecs need matching receiver
 capabilities and physical testing; an included encoder alone does not establish
 headphone compatibility. Use 48 kHz for USB LDAC while its higher-rate
 transitions remain unresolved.

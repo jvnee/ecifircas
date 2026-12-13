@@ -1,7 +1,7 @@
 <img src="docs/assets/hero-white.svg" width="100%" alt="The ecifircas wordmark centered on white with a softly animated audio waveform.">
 
 <p align="center">
-  <a href="https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.5"><img src="docs/assets/download.svg" width="265" height="59" alt="Download for Windows"></a>
+  <a href="https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.6"><img src="docs/assets/download.svg" width="265" height="59" alt="Download for Windows"></a>
   <a href="docs/SETUP.md"><img src="docs/assets/guide.svg" width="265" height="59" alt="Read the setup guide"></a>
 </p>
 
@@ -17,14 +17,14 @@ codec and listening settings. Native playback keeps Windows Bluetooth available
 and runs through a background service, so the app can stay closed. A separate
 USB mode takes over one supported adapter.
 
-**Preview 5 for Windows 11 x64.** Native playback requires Test Mode and Secure Boot off. USB playback needs a supported adapter and administrator approval for takeover. [Driver requirements](docs/SIGNING.md).
+**Preview 6 for Windows 11 x64.** Native playback requires Test Mode and Secure Boot off. USB playback needs a supported adapter and administrator approval for takeover. [Driver requirements](docs/SIGNING.md).
 
 | Download | What it contains |
 | --- | --- |
-| [Native installer](https://github.com/jvnee/ecifircas/releases/download/v0.1.0-preview.5/ecifircas-Setup-0.1.0-preview.5.exe) | Windows audio output, background service and desktop app |
-| [USB and desktop bundle](https://github.com/jvnee/ecifircas/releases/download/v0.1.0-preview.5/ecifircas-USB-0.1.0-preview.5.zip) | USB app, adapter helper, codec files and optional native installer for mode switching; extract the whole ZIP |
+| [Native installer](https://github.com/jvnee/ecifircas/releases/download/v0.1.0-preview.6/ecifircas-Setup-0.1.0-preview.6.exe) | Windows audio output, background service and desktop app |
+| [USB and desktop bundle](https://github.com/jvnee/ecifircas/releases/download/v0.1.0-preview.6/ecifircas-USB-0.1.0-preview.6.zip) | USB app, adapter helper, codec files and optional native installer for mode switching; extract the whole ZIP |
 
-Preview 5 adds the ecifircas name throughout the downloads, the current desktop
+Preview 6 adds the ecifircas name throughout the downloads, the current desktop
 interface and updated native clock recovery. The release tag includes the source
 used for these packages. [Release notes](release/NOTES.md).
 

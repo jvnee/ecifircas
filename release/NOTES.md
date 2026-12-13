@@ -1,15 +1,15 @@
-# ecifircas 0.1.0 preview 5
+# ecifircas 0.1.0 preview 6
 
 Windows 11 x64. This preview includes the current desktop interface, the
 ecifircas audio-output name and updated native playback recovery.
 
 ## Downloads
 
-- **ecifircas-Setup-0.1.0-preview.5.exe** installs the native desktop app,
+- **ecifircas-Setup-0.1.0-preview.6.exe** installs the native desktop app,
   background playback service and test-signed audio drivers. It requires Windows
   Test Mode and Secure Boot off. The installer is unsigned; the drivers are not
   Microsoft signed.
-- **ecifircas-USB-0.1.0-preview.5.zip** contains the USB app, codec files and an
+- **ecifircas-USB-0.1.0-preview.6.zip** contains the USB app, codec files and an
   optional native installer for mode switching. Open `usb/ecifircas.exe` after
   extracting the whole ZIP, and keep its folders together. Taking over a
   supported radio needs administrator approval and disconnects its other
@@ -17,9 +17,9 @@ ecifircas audio-output name and updated native playback recovery.
 - **SHA256SUMS.txt** lists checksums for the release downloads.
 
 There is no ARM64 package. Read the
-[native setup](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/SETUP.md),
-[USB setup](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/USB_SETUP.md)
-and [upgrade guide](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/UPGRADING.md)
+[native setup](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.6/docs/SETUP.md),
+[USB setup](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.6/docs/USB_SETUP.md)
+and [upgrade guide](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.6/docs/UPGRADING.md)
 before installing. The new Windows output is **Headphones (ecifircas Audio)**.
 
 ## Changes
@@ -62,6 +62,6 @@ gestures remain unconfirmed. aptX, LHDC V5 and Opus need matching hardware; thei
 offline checks do not establish receiver compatibility. A catalog entry for a
 radio enables a guarded attempt and does not mean that radio was tested.
 
-[Codec notes](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/CODECS.md)
-and [measurements](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/PERFORMANCE.md)
+[Codec notes](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.6/docs/CODECS.md)
+and [measurements](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.6/docs/PERFORMANCE.md)
 describe the tested cases and remaining limits.

@@ -9,7 +9,7 @@ param(
     [string] $AacEncoder,
     [string] $LhdcEncoder,
     [string] $OutputDirectory = 'target/release-native',
-    [string] $Version = '0.1.0-preview.5'
+    [string] $Version = '0.1.0-preview.6'
 )
 $ErrorActionPreference='Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[a-z0-9.]+)?$') { throw 'Use a release version.' }

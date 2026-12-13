@@ -1009,7 +1009,7 @@
                 <TextBlock x:Name="UsbEngine_SbcBitpoolValue" Text="51" DockPanel.Dock="Right" FontSize="20" FontWeight="SemiBold" Width="40" TextAlignment="Right" Typography.NumeralAlignment="Tabular" />
                 <TextBlock Text="Bitpool" FontWeight="SemiBold" VerticalAlignment="Center" />
               </DockPanel>
-              <Slider x:Name="UsbEngine_SbcBitpool" Minimum="2" Maximum="53" Value="51" SmallChange="1" LargeChange="5" IsMoveToPointEnabled="True" Height="38" Cursor="Hand" AutomationProperties.Name="SBC bitpool">
+              <Slider x:Name="SbcBitpool" Minimum="2" Maximum="53" Value="51" SmallChange="1" LargeChange="5" IsMoveToPointEnabled="True" Height="38" Cursor="Hand" AutomationProperties.Name="SBC bitpool">
                 <Slider.Template>
                   <ControlTemplate TargetType="Slider">
                     <Grid Background="Transparent">
@@ -1062,8 +1062,8 @@
                 </Slider.Template>
               </Slider>
               <DockPanel Margin="14,-2,14,3">
-                <TextBlock Text="{Binding Minimum, ElementName=UsbEngine_SbcBitpool, StringFormat={}{0:F0}}" FontSize="11" Foreground="{StaticResource Muted}" />
-                <TextBlock Text="{Binding Maximum, ElementName=UsbEngine_SbcBitpool, StringFormat={}{0:F0}}" FontSize="11" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" />
+                <TextBlock Text="{Binding Minimum, ElementName=SbcBitpool, StringFormat={}{0:F0}}" FontSize="11" Foreground="{StaticResource Muted}" />
+                <TextBlock Text="{Binding Maximum, ElementName=SbcBitpool, StringFormat={}{0:F0}}" FontSize="11" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" />
               </DockPanel>
               <CheckBox x:Name="UsbEngine_SbcOverride" Content="Override device maximum" Style="{StaticResource QuietSwitch}" Margin="0,8,0,0" />
               <TextBlock x:Name="UsbEngine_SbcLimit" Text="The receiver's maximum is checked on connection." Style="{StaticResource Label}" Margin="0,8,0,0" />

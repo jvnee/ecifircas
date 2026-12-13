@@ -11,6 +11,12 @@ using System.Windows.Threading;
 
 // The mark is decorative. It never reads audio, changes playback, or claims to show levels.
 internal sealed class BrandMotion : IDisposable {
+    internal static Func<bool> MotionEnabled=()=>SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    internal static Func<Color> TextColor=()=>Colors.White;
+    internal static event Action PaletteChanged;
+    internal static event Action MotionPreferenceChanged;
+    internal static void NotifyPaletteChanged(){if(PaletteChanged!=null)PaletteChanged();}
+    internal static void NotifyMotionChanged(){if(MotionPreferenceChanged!=null)MotionPreferenceChanged();}
     const int FrameCount = 144;
     readonly Window window;
     readonly Image signal;
@@ -28,8 +34,8 @@ internal sealed class BrandMotion : IDisposable {
         this.window = window;
         signal = window.FindName("BrandSignal") as Image;
         glass = window.FindName("BrandGlass") as Image;
-        window.SourceInitialized += MatchCaption; window.IsVisibleChanged+=VisibilityChanged;window.StateChanged+=VisibilityChanged;DesktopTheme.MotionChanged+=UpdateMotion;
-        window.Closed += Closed; DesktopTheme.Changed += ThemeChanged;
+        window.SourceInitialized += MatchCaption; window.IsVisibleChanged+=VisibilityChanged;window.StateChanged+=VisibilityChanged;MotionPreferenceChanged+=UpdateMotion;
+        window.Closed += Closed; PaletteChanged += ThemeChanged;
         SystemParameters.StaticPropertyChanged += PreferencesChanged;
         timer = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher) {
             Interval = TimeSpan.FromMilliseconds(33)
@@ -48,7 +54,7 @@ internal sealed class BrandMotion : IDisposable {
         if (disposed) return;
         timer.Stop();
         Paint(0, true);
-        if (DesktopMotion.Enabled && window.IsVisible && window.WindowState!=WindowState.Minimized) timer.Start();
+        if (MotionEnabled() && (!window.IsLoaded || window.IsVisible && window.WindowState!=WindowState.Minimized)) timer.Start();
     }
 
     void Tick(object sender, EventArgs args) {
@@ -96,8 +102,8 @@ internal sealed class BrandMotion : IDisposable {
         timer.Stop();
         timer.Tick -= Tick;
         SystemParameters.StaticPropertyChanged -= PreferencesChanged;
-        window.SourceInitialized -= MatchCaption;window.IsVisibleChanged-=VisibilityChanged;window.StateChanged-=VisibilityChanged;DesktopTheme.MotionChanged-=UpdateMotion;
-        window.Closed -= Closed; DesktopTheme.Changed -= ThemeChanged;
+        window.SourceInitialized -= MatchCaption;window.IsVisibleChanged-=VisibilityChanged;window.StateChanged-=VisibilityChanged;MotionPreferenceChanged-=UpdateMotion;
+        window.Closed -= Closed; PaletteChanged -= ThemeChanged;
     }
 
     [DllImport("dwmapi.dll")]
@@ -108,7 +114,7 @@ internal static class BrandVisuals {
     internal static DrawingImage Signal(double phase) {
         var drawing = new DrawingGroup();
         using (DrawingContext context = drawing.Open()) {
-            var ink = new SolidColorBrush(DesktopTheme.TextColor);
+            var ink = new SolidColorBrush(BrandMotion.TextColor());
             double[] envelope = { .32, .58, .82, 1, .82, .58, .32 };
             for (int bar = 0; bar < envelope.Length; bar++) {
                 double height = Math.Max(7, (34 + 10 * Math.Sin(phase + bar * .62)) * envelope[bar]);
