@@ -1,6 +1,57 @@
 //! AAC-LC capability selection and in-band LATM framing (RFC 3016).
 use crate::{Capability, Error, MEDIA_CODEC, MEDIA_TRANSPORT};
 
+/// Explicit local experiment, never selected by normal playback preferences.
+/// Each fragment still respects the receiver's media packet limit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FragmentTrial {
+    pub bitrate: u32,
+    pub packet_mtu: u16,
+    pub latm_v1: bool,
+    pub clock_90k: bool,
+}
+impl FragmentTrial {
+    pub fn parse(text: &str) -> Option<Self> {
+        if text.len() > 32 {
+            return None;
+        }
+        let mut fields = text.split_whitespace();
+        let bitrate = fields.next()?.parse().ok()?;
+        let packet_mtu = fields.next()?.parse().ok()?;
+        let latm_v1 = match fields.next() {
+            None => false,
+            Some("latm1") => true,
+            _ => return None,
+        };
+        let clock_90k = match fields.next() {
+            None => false,
+            Some("clock90") => true,
+            _ => return None,
+        };
+        if fields.next().is_some()
+            || !(96_000..=256_000).contains(&bitrate)
+            || !(220..=1024).contains(&packet_mtu)
+        {
+            return None;
+        }
+        Some(Self {
+            bitrate,
+            packet_mtu,
+            latm_v1,
+            clock_90k,
+        })
+    }
+    pub fn timestamp(self, sample: u64) -> u32 {
+        if self.clock_90k {
+            // AAC trials are 48 kHz. Calculate from absolute sample position;
+            // never accumulate rounded durations across frames or fragments.
+            ((u128::from(sample) * 90_000 + 24_000) / 48_000) as u32
+        } else {
+            sample as u32
+        }
+    }
+}
+
 /// AAC-LC at 48 kHz, with room for RTP and a complete in-band LATM configuration.
 /// Peak-size control is required in the encoder as well as an average bitrate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,6 +89,8 @@ impl AacFrameBudget {
 pub struct AacConfig {
     object: u8,
     bitrate: u32,
+    vbr_supported: bool,
+    vbr: bool,
 }
 impl AacConfig {
     pub fn select(capabilities: &[Capability<'_>]) -> Result<Self, Error> {
@@ -61,10 +114,12 @@ impl AacConfig {
             if channels & 0x84 != 0x84 || channels & 3 != 0 {
                 continue;
             }
-            let object = if object & 0x40 != 0 {
-                0x40
-            } else if object & 0x80 != 0 {
+            // Prefer the mandatory MPEG-2 AAC-LC mode when both are offered.
+            // MPEG-4-only receivers remain supported; the LC payload is shared.
+            let object = if object & 0x80 != 0 {
                 0x80
+            } else if object & 0x40 != 0 {
+                0x40
             } else {
                 continue;
             };
@@ -77,12 +132,24 @@ impl AacConfig {
             else {
                 continue;
             };
-            return Ok(Self { object, bitrate });
+            return Ok(Self {
+                object,
+                bitrate,
+                vbr_supported: high & 0x80 != 0,
+                vbr: false,
+            });
         }
         Err(Error::UnsupportedCodec)
     }
     pub fn bitrate(self) -> u32 {
         self.bitrate
+    }
+    pub fn with_vbr(mut self) -> Result<Self, Error> {
+        if !self.vbr_supported {
+            return Err(Error::UnsupportedCodec);
+        }
+        self.vbr = true;
+        Ok(self)
     }
     pub fn capability(self) -> [u8; 8] {
         [
@@ -91,7 +158,7 @@ impl AacConfig {
             self.object,
             0,
             0x84,
-            (self.bitrate >> 16) as u8,
+            (self.bitrate >> 16) as u8 | if self.vbr { 0x80 } else { 0 },
             (self.bitrate >> 8) as u8,
             self.bitrate as u8,
         ]

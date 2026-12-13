@@ -10,13 +10,21 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$serviceName = 'OpenLDACNativeLab'
+$serviceName = 'EcifircasNativeLab'
 $programFiles = Get-Item -LiteralPath ([Environment]::GetFolderPath('ProgramFiles'))
 if ($programFiles.Attributes -band [IO.FileAttributes]::ReparsePoint) {
     throw 'Program Files must be an ordinary directory for the lab service.'
 }
-$root = Join-Path $programFiles.FullName 'OpenLDAC Native Lab'
+$root = Join-Path $programFiles.FullName 'Ecifircas Native Lab'
 $installed = Join-Path $root 'profile-service.exe'
+$runtimeFiles = @(
+    'profile-service.exe',
+    'ecifircas-sbc.dll',
+    'ecifircas-aptx.dll',
+    'ecifircas-sony-ldac.dll',
+    'ecifircas-aac.dll',
+    'ecifircas-lhdc-v5.dll'
+)
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 
 function Remove-ServiceFiles {
@@ -29,13 +37,14 @@ function Remove-ServiceFiles {
         $acl.GetOwner([Security.Principal.SecurityIdentifier]) -notin @($admins,$system)) {
         throw 'The service directory needs manual review before cleanup.'
     }
-    [IO.File]::Delete($installed)
-    [IO.File]::Delete((Join-Path $root 'openldac-sbc.dll'))
-    [IO.File]::Delete((Join-Path $root 'openldac-aptx.dll'))
-    [IO.File]::Delete((Join-Path $root 'serein-sony-ldac.dll'))
-    [IO.File]::Delete((Join-Path $root 'serein-aac.dll'))
-    [IO.File]::Delete((Join-Path $root 'serein-lhdc-v5.dll'))
-    [IO.Directory]::Delete($root, $false)
+    foreach ($name in $runtimeFiles) {
+        [IO.File]::Delete((Join-Path $root $name))
+    }
+    if ([IO.Directory]::GetFileSystemEntries($root).Length -eq 0) {
+        [IO.Directory]::Delete($root, $false)
+    } else {
+        Write-Warning 'The service runtime was removed. Unrecognized files were preserved in the service directory; review them before reinstalling.'
+    }
 }
 
 if ($Remove) {
@@ -70,14 +79,12 @@ if ($service) {
     $service.Dispose()
     throw 'The native lab service is already registered.'
 }
-$source = Join-Path $PSScriptRoot 'profile-service.exe'
-
 # Check the installed endpoint's PnP identity before the service opens it at boot.
 $endpoint = Get-PnpDevice -PresentOnly -Class AudioEndpoint -InstanceId "SWD\MMDEVAPI\$EndpointId"
-if ($endpoint.Status -ne 'OK' -or $endpoint.FriendlyName -notmatch ' \((serein|OpenLDAC) Audio\)$') {
-    throw 'Select the serein Audio render endpoint on this test machine.'
+if ($endpoint.Status -ne 'OK' -or $endpoint.FriendlyName -notmatch ' \((ecifircas|Ecifircas) Audio\)$') {
+    throw 'Select the ecifircas Audio render endpoint on this test machine.'
 }
-if (Test-Path -LiteralPath $root) { throw 'The native lab service directory already exists.' }
+if (Test-Path -LiteralPath $root) { throw 'The native lab service directory already exists. Review any retained files before reinstalling.' }
 
 # The service runs as LocalSystem. Protect its image from changes by normal users.
 $acl = [Security.AccessControl.DirectorySecurity]::new()
@@ -105,32 +112,23 @@ foreach ($rule in $installedAcl.GetAccessRules($true, $true, [Security.Principal
     }
 }
 try {
-    [IO.File]::Copy($source, $installed, $false)
-    $sbc=Join-Path $PSScriptRoot 'openldac-sbc.dll'
-    if(Test-Path -LiteralPath $sbc){[IO.File]::Copy($sbc,(Join-Path $root 'openldac-sbc.dll'),$false)}
-    $aptx=Join-Path $PSScriptRoot 'openldac-aptx.dll'
-    if(Test-Path -LiteralPath $aptx){[IO.File]::Copy($aptx,(Join-Path $root 'openldac-aptx.dll'),$false)}
-    foreach($name in 'serein-sony-ldac.dll','serein-aac.dll','serein-lhdc-v5.dll'){
-        $encoder=Join-Path $PSScriptRoot $name
-        if(Test-Path -LiteralPath $encoder){[IO.File]::Copy($encoder,(Join-Path $root $name),$false)}
+    foreach ($name in $runtimeFiles) {
+        $payload = Join-Path $PSScriptRoot $name
+        if ($name -eq 'profile-service.exe' -or (Test-Path -LiteralPath $payload)) {
+            [IO.File]::Copy($payload, (Join-Path $root $name), $false)
+        }
     }
     $fileAcl = [IO.File]::GetAccessControl($installed)
     $fileAcl.SetOwner($admins)
     [IO.File]::SetAccessControl($installed, $fileAcl)
     & $installed --check-endpoint $EndpointId
-    if ($LASTEXITCODE) { throw 'The serein render preflight did not pass.' }
+    if ($LASTEXITCODE) { throw 'The ecifircas render preflight did not pass.' }
     $command = '"{0}" --service-lab-endpoint "{1}"' -f $installed, $EndpointId
     New-Service -Name $serviceName -BinaryPathName $command -StartupType Automatic `
-        -DependsOn @('AudioEndpointBuilder', 'Audiosrv') -DisplayName 'serein playback' | Out-Null
+        -DependsOn @('AudioEndpointBuilder', 'Audiosrv') -DisplayName 'ecifircas playback' | Out-Null
 } catch {
     if (-not (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
-        [IO.File]::Delete($installed)
-        [IO.File]::Delete((Join-Path $root 'openldac-sbc.dll'))
-        [IO.File]::Delete((Join-Path $root 'openldac-aptx.dll'))
-        [IO.File]::Delete((Join-Path $root 'serein-sony-ldac.dll'))
-        [IO.File]::Delete((Join-Path $root 'serein-aac.dll'))
-    [IO.File]::Delete((Join-Path $root 'serein-lhdc-v5.dll'))
-        [IO.Directory]::Delete($root, $false)
+        Remove-ServiceFiles
     }
     throw
 }

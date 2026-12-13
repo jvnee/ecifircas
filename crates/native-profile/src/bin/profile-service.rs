@@ -44,7 +44,7 @@ mod lab {
         w,
     };
 
-    const SERVICE: *const u16 = w!("OpenLDACNativeLab");
+    const SERVICE: *const u16 = w!("EcifircasNativeLab");
     pub const SAMPLE_RATES: &[u32] = &[44_100, 48_000, 88_200, 96_000];
     static STOP: AtomicBool = AtomicBool::new(false);
     static SERVICE_HANDLE: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
@@ -83,7 +83,7 @@ mod lab {
         report(SERVICE_RUNNING);
         log(
             EVENTLOG_INFORMATION_TYPE,
-            "Waiting for the serein native test profile.",
+            "Waiting for the ecifircas native test profile.",
         );
         let control = Arc::new(Control::default());
         let server = native_profile::windows::control::start(control.clone(), &STOP)
@@ -94,7 +94,19 @@ mod lab {
                 )
             })
             .ok();
+        let equalizer_server =
+            native_profile::windows::control::start_equalizer(control.clone(), &STOP)
+                .map_err(|error| {
+                    log(
+                        EVENTLOG_WARNING_TYPE,
+                        &format!("Equalizer controls unavailable: {error}"),
+                    )
+                })
+                .ok();
         supervise(&control);
+        if let Some(server) = equalizer_server {
+            let _ = server.join();
+        }
         if let Some(server) = server {
             let _ = server.join();
         }
@@ -148,7 +160,13 @@ mod lab {
             let result = match WindowsLink::connect_with_shutdown(&STOP) {
                 Ok(link) => {
                     let key = link.device_key();
-                    control.bind(key, || native_profile::windows::control::load_settings(key));
+                    control.bind(key, || {
+                        if let Some(preset) = native_profile::windows::control::load_equalizer(key)
+                        {
+                            control.equalizer.publish(key, preset);
+                        }
+                        native_profile::windows::control::load_settings(key)
+                    });
                     if control.settings().enabled {
                         control.phase(Phase::Connecting);
                         stream(link, control)
@@ -219,11 +237,19 @@ mod lab {
         let hop = if settings.codec == 3 {
             1024.0
         } else if settings.codec == 7 {
-            240.0
+            if rate >= 96_000 {
+                f64::from(rate / 200)
+            } else {
+                240.0
+            }
         } else {
-            f64::from(rate.samples_per_channel())
+            f64::from(
+                ldac_core::Rate::from_hertz(rate)
+                    .ok_or_else(|| io::Error::other("unsupported LDAC rate"))?
+                    .samples_per_channel(),
+            )
         };
-        let sample_rate = f64::from(rate.hertz());
+        let sample_rate = f64::from(rate);
         let fixed_codec = !settings.is_ldac();
         let codec_name = [
             "LDAC", "SBC", "SBC XQ", "AAC", "aptX", "aptX HD", "LDAC", "LHDC V5",
@@ -231,12 +257,20 @@ mod lab {
         let encoder_details = if settings.codec == 6 {
             " Encoder: Sony AOSP."
         } else if settings.codec == 0 {
-            " Encoder: serein experimental."
+            " Encoder: serenecore."
         } else {
             ""
         };
         let mut session = if settings.codec == 7 {
-            LdacSession::prepare_lhdcv5(link)?
+            LdacSession::prepare_lhdcv5_format(
+                link,
+                rate,
+                if settings.depth == 1 {
+                    Some(16)
+                } else {
+                    Some(24)
+                },
+            )?
         } else if settings.codec == 3 {
             LdacSession::prepare_aac_with_ceiling(link, capture.maximum_aac_bitrate())?
         } else if settings.codec == 4 || settings.codec == 5 {
@@ -260,7 +294,12 @@ mod lab {
                 },
             )?
         } else {
-            LdacSession::prepare(link, rate, Quality::Kbps330)?
+            LdacSession::prepare(
+                link,
+                ldac_core::Rate::from_hertz(rate)
+                    .ok_or_else(|| io::Error::other("unsupported LDAC rate"))?,
+                Quality::Kbps330,
+            )?
         };
         let ceiling = session.maximum_quality();
         if let Some(config) = session.sbc_config() {
@@ -268,7 +307,7 @@ mod lab {
                 EVENTLOG_INFORMATION_TYPE,
                 &format!(
                     "Native SBC configuration: {} Hz, mode {}, blocks {}, subbands {}, bitpool range {}..{}, advertised maximum {}, payload capacity {} bytes.",
-                    rate.hertz(),
+                    rate,
                     config.encoder_mode(),
                     config.blocks(),
                     config.subbands(),
@@ -306,7 +345,7 @@ mod lab {
             EVENTLOG_INFORMATION_TYPE,
             &format!(
                 "Ready for buffered native {codec_name} at {} Hz from the configured Windows render endpoint. Media MTU: {} bytes.",
-                rate.hertz(),
+                rate,
                 session.media_mtu()
             ),
         );
@@ -322,7 +361,7 @@ mod lab {
         let mut clock_resets = 0_u64;
         let mut peak_lateness = Duration::ZERO;
         let mut peak_send = Duration::ZERO;
-        let reserve_frames = (u64::from(rate.hertz()) * u64::from(settings.latency.sender_ms()))
+        let reserve_frames = (u64::from(rate) * u64::from(settings.latency.sender_ms()))
             .div_ceil(hop as u64 * 1000) as usize;
         let mut reserve = std::collections::VecDeque::with_capacity(reserve_frames + 2);
         let mut observed_from = Instant::now();
@@ -330,6 +369,7 @@ mod lab {
         let mut delivery = DeliveryWindow::default();
         let (mut delivery_reset, mut previous_drops) = (false, 0_u64);
         let mut primed = false;
+        let mut pacer = audio_io::pacing::Pacer::default();
         while !STOP.load(Ordering::Acquire) {
             if session.sbc_needs_range_change(control.settings()) {
                 break;
@@ -379,24 +419,29 @@ mod lab {
                 },
             };
             let mut encoded_hops = 1;
-            if session.frames_per_packet(packet.quality) >= 2 {
+            let frame_limit = session.encoded_frames_per_packet(&packet.bytes, packet.quality);
+            while encoded_hops < frame_limit {
                 let next = match reserve.pop_front() {
                     Some(next) => Some(next),
                     None => capture.receive()?,
                 };
                 if let Some(next) = next {
-                    if next.quality != packet.quality
+                    if next.discontinuity
+                        || next.quality != packet.quality
                         || !session.can_batch(packet.bytes.len() + next.bytes.len())
                         || (settings.codec == 1 || settings.codec == 2)
                             && next.bytes.get(2) != packet.bytes.get(2)
                     {
                         reserve.push_front(next);
+                        break;
                     } else {
                         packet.bytes.extend_from_slice(&next.bytes);
                         packet.audible |= next.audible;
                         packet.discontinuity |= next.discontinuity;
                         encoded_hops += 1;
                     }
+                } else {
+                    break;
                 }
             }
             if packet.discontinuity {
@@ -458,10 +503,11 @@ mod lab {
             let deadline = origin + Duration::from_secs_f64(samples / sample_rate);
             let late = now.saturating_duration_since(deadline);
             peak_lateness = peak_lateness.max(late);
-            if late >= Duration::from_millis(32) {
-                origin += late;
-            }
-            thread::sleep(deadline.saturating_duration_since(now));
+            // Preserve the sample clock through a scheduling delay, just as the
+            // capture worker does. Rebasing only this clock would accumulate an
+            // encoded backlog while the producer catches up. Real discontinuities
+            // and re-priming above still establish a new origin.
+            pacer.sleep(deadline.saturating_duration_since(now));
             let send_started = Instant::now();
             let previous_packets = session.sent_media_packets();
             if let Err(error) = session.send_at_quality(&packet.bytes, Some(packet.quality)) {
@@ -498,9 +544,9 @@ mod lab {
                 .sent_media_packets()
                 .saturating_sub(previous_packets);
             sent_codec_bytes += packet.bytes.len() as u64;
-            samples += hop * f64::from(encoded_hops);
+            samples += hop * encoded_hops as f64;
             let elapsed = measured_from.elapsed();
-            if elapsed >= Duration::from_secs(3) {
+            if elapsed >= Duration::from_secs(1) {
                 let (drops, resets, frames, gaps, inserted, discarded) = capture.diagnostics();
                 let kbps = sent_codec_bytes as f64 * 8.0 / elapsed.as_secs_f64() / 1000.0;
                 let (mix_rate, mix_bits, mix_channels) = capture.source_format();
@@ -529,7 +575,7 @@ mod lab {
                         elapsed.as_secs_f64(),
                         peak_lateness.as_secs_f64() * 1000.0,
                         peak_send.as_secs_f64() * 1000.0,
-                        rate.hertz()
+                        rate
                     ),
                 );
                 measured_from = Instant::now();

@@ -1,11 +1,11 @@
 $ErrorActionPreference = 'Stop'
 
-if (-not ('OpenLdac.WinsockProbe' -as [type])) {
+if (-not ('Ecifircas.WinsockProbe' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 
-namespace OpenLdac {
+namespace Ecifircas {
     public static class WinsockProbe {
         private const int AfBluetooth = 32;
         private const int SockStream = 1;
@@ -63,4 +63,4 @@ namespace OpenLdac {
 }
 
 "Windows build $([Environment]::OSVersion.Version.Build), PowerShell $($PSVersionTable.PSVersion)"
-[OpenLdac.WinsockProbe]::Run()
+[Ecifircas.WinsockProbe]::Run()

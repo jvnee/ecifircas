@@ -17,7 +17,7 @@ $images = foreach ($size in $sizes) {
     try { $encoder.Save($memory); ,$memory.ToArray() }
     finally { $memory.Dispose() }
 }
-$file = [IO.File]::Create((Join-Path $PSScriptRoot 'serein.ico'))
+$file = [IO.File]::Create((Join-Path $PSScriptRoot 'ecifircas.ico'))
 $writer = [IO.BinaryWriter]::new($file)
 try {
     $writer.Write([uint16]0)

@@ -4,9 +4,18 @@
 
 pub mod acl;
 pub mod adaptive;
+pub mod avrcp;
+pub mod controller_family;
 pub mod inquiry;
+pub mod intel;
 pub mod link;
+pub mod nothing;
 pub mod pairing;
+pub mod rfcomm;
+pub mod rfcomm_client;
+pub mod sdp;
+pub mod sony;
+pub mod usb_profile;
 
 const COMMAND_COMPLETE: u8 = 0x0e;
 
@@ -18,6 +27,7 @@ pub enum Command {
     ReadLocalExtendedFeatures(u8),
     ReadBufferSize,
     WriteExtendedInquiryMode,
+    ReadIntelVersion { tlv: bool },
 }
 
 impl Command {
@@ -29,6 +39,7 @@ impl Command {
             Self::ReadLocalExtendedFeatures(_) => 0x1004,
             Self::ReadBufferSize => 0x1005,
             Self::WriteExtendedInquiryMode => 0x0c45,
+            Self::ReadIntelVersion { .. } => 0xfc05,
         }
     }
 
@@ -37,6 +48,7 @@ impl Command {
         match self {
             Self::ReadLocalExtendedFeatures(page) => vec![low, high, 1, page],
             Self::WriteExtendedInquiryMode => vec![low, high, 1, 2],
+            Self::ReadIntelVersion { tlv: true } => vec![low, high, 1, 0xff],
             _ => vec![low, high, 0],
         }
     }
@@ -51,6 +63,16 @@ pub struct UsbIdentity {
 impl UsbIdentity {
     pub fn is_barrot(self) -> bool {
         self.vendor == 0x33fa && matches!(self.product, 0x0010 | 0x0012)
+    }
+    pub fn is_realtek_8821c(self) -> bool {
+        self.family() == Some(controller_family::Family::Rtl8821c)
+    }
+    pub fn intel_query(self) -> Option<intel::Query> {
+        match self.family() {
+            Some(controller_family::Family::IntelLegacy) => Some(intel::Query::Legacy),
+            Some(controller_family::Family::IntelTlv) => Some(intel::Query::Tlv),
+            _ => None,
+        }
     }
 }
 
@@ -74,6 +96,14 @@ pub struct LocalVersion {
     pub lmp_version: u8,
     pub manufacturer: u16,
     pub lmp_subversion: u16,
+}
+
+impl LocalVersion {
+    /// A Windows-initialized RTL8821C can retain its operational patch across
+    /// a driver handoff. Its unpatched ROM tuple must not enter audio playback.
+    pub fn realtek_8821c_operational(&self) -> bool {
+        controller_family::Family::Rtl8821c.retained_patch_candidate(self)
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]

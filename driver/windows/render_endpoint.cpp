@@ -13,7 +13,7 @@ constexpr ULONG MaxBufferBytes = 1024 * 1024;
 constexpr ULONGLONG TicksPerSecond = 10'000'000;
 constexpr ULONGLONG MinimumNotificationPeriod = TicksPerSecond / 1000;
 
-#ifdef OPENLDAC_TRACE_RENDER
+#ifdef ECIFIRCAS_TRACE_RENDER
 PDRIVER_OBJECT TraceDriver;
 volatile LONG TraceSeen[64] = {};
 void TraceCall(ULONG step) {
@@ -495,8 +495,8 @@ NTSTATUS RegisterPort(PDEVICE_OBJECT device, PIRP irp, PRESOURCELIST resources,
 }
 
 NTSTATUS StartDevice(PDEVICE_OBJECT device, PIRP irp, PRESOURCELIST resources) {
-    static WCHAR waveName[] = L"OpenLdacWave";
-    static WCHAR topologyName[] = L"OpenLdacTopology";
+    static WCHAR waveName[] = L"EcifircasWave";
+    static WCHAR topologyName[] = L"EcifircasTopology";
     PPORT wave = nullptr;
     PPORT topology = nullptr;
     NTSTATUS status = RegisterPort<RenderMiniport>(device, irp, resources, CLSID_PortWaveRT, waveName, &wave);
@@ -519,7 +519,7 @@ NTSTATUS AddDevice(PDRIVER_OBJECT driver, PDEVICE_OBJECT pdo) {
 
 extern "C" DRIVER_INITIALIZE DriverEntry;
 extern "C" NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING path) {
-#ifdef OPENLDAC_TRACE_RENDER
+#ifdef ECIFIRCAS_TRACE_RENDER
     TraceDriver = driver;
 #endif
     TraceCall(0);

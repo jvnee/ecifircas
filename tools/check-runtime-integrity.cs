@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-internal static class OpenLdac {
+internal static class Ecifircas {
     public static string Data = Path.GetTempPath();
     static int Main(string[] args) {
         string bundle = args[0];
@@ -9,10 +9,10 @@ internal static class OpenLdac {
             var runtime = new PlaybackRuntime(bundle);
             using (var sha = System.Security.Cryptography.SHA256.Create()) {
                 string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
-                string expected = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes("OpenLDAC sign-in " + sid))).Replace("-", "").Substring(0,32).ToLowerInvariant();
+                string expected = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes("Ecifircas sign-in " + sid))).Replace("-", "").Substring(0,32).ToLowerInvariant();
                 if (runtime.StartupSession != expected) throw new Exception("Rename changed the saved sign-in session identity.");
             }
-            foreach (string name in new[] {"Session.ps1", "openldac-engine.exe", "openldac-sbc.dll", "serein-lhdc-v5.dll"}) {
+            foreach (string name in new[] {"Session.ps1", "controllers.csv", "ecifircas-engine.exe", "ecifircas-sbc.dll", "ecifircas-lhdc-v5.dll","ecifircas-sony-ldac.dll","ecifircas-aac.dll"}) {
                 string path = Path.Combine(bundle, name);
                 byte[] original = File.ReadAllBytes(path);
                 File.WriteAllText(path, "replaced before launch");
@@ -22,7 +22,7 @@ internal static class OpenLdac {
                 File.WriteAllBytes(path, original);
                 if (!rejected) throw new Exception("Accepted replaced " + name);
             }
-            string missing = Path.Combine(bundle, "openldac-sbc.dll");
+            string missing = Path.Combine(bundle, "ecifircas-sbc.dll");
             File.Delete(missing);
             bool missingRejected = false;
             try { new PlaybackRuntime(bundle); }

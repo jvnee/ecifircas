@@ -195,6 +195,18 @@ fn native_sbc_negotiates_the_advertised_shape_and_sends_continuous_rtp() {
     let mut session = native_profile::AudioSession::prepare_sbc(device, options).unwrap();
     let config = session.sbc_config().unwrap();
     assert_eq!(config.bitpool(), 35);
+    assert_eq!(session.frames_per_packet(Quality::Kbps990), 5);
+    // Live bitpool changes must use the actual frame size, not the quality tier.
+    assert_eq!(
+        session.encoded_frames_per_packet(&[0x9c, 0xfd, 35], Quality::Kbps990),
+        7
+    );
+    assert_eq!(
+        session.encoded_frames_per_packet(&[0x9c, 0xfd, 53], Quality::Kbps990),
+        5
+    );
+    assert!(session.can_batch(5 * 119));
+    assert!(!session.can_batch(6 * 119));
     session.start().unwrap();
     for _ in 0..2 {
         let mut frame = vec![0; config.frame_bytes()];
@@ -202,6 +214,14 @@ fn native_sbc_negotiates_the_advertised_shape_and_sends_continuous_rtp() {
         frame[2] = config.bitpool();
         session.send_encoded(&frame).unwrap();
     }
+    let mut batch = Vec::new();
+    for _ in 0..4 {
+        let mut frame = vec![0; config.frame_bytes()];
+        frame[0] = 0x9c;
+        frame[2] = config.bitpool();
+        batch.extend_from_slice(&frame);
+    }
+    session.send_encoded(&batch).unwrap();
     assert!(session.send_encoded(&[0; 3]).is_err());
     session.close().unwrap();
     let events = history.borrow();
@@ -212,8 +232,14 @@ fn native_sbc_negotiates_the_advertised_shape_and_sends_continuous_rtp() {
             _ => None,
         })
         .collect();
-    assert_eq!(packets.len(), 2);
+    assert_eq!(packets.len(), 3);
     assert_eq!(packets[0][12], 1);
+    assert_eq!(packets[2][12], 4);
+    assert_eq!(packets[2].len(), 13 + 4 * config.frame_bytes());
+    assert_eq!(
+        u32::from_be_bytes(packets[2][4..8].try_into().unwrap()),
+        256
+    );
     assert_eq!(u16::from_be_bytes(packets[1][2..4].try_into().unwrap()), 1);
     assert_eq!(
         u32::from_be_bytes(packets[1][4..8].try_into().unwrap()),
@@ -269,7 +295,42 @@ fn native_override_agrees_to_53_before_sending_frames_above_advertised_27() {
     frame[0] = 0x9c;
     frame[2] = 53;
     session.send_encoded(&frame).unwrap();
+    for pool in [53, 51, 53] {
+        let actual = config.with_bitpool(pool);
+        let mut frame = vec![0; actual.frame_bytes()];
+        frame[0] = 0x9c;
+        frame[2] = pool;
+        let count = session.encoded_frames_per_packet(&frame, Quality::Kbps990);
+        assert_eq!(count, 5);
+        session.send_encoded(&frame.repeat(count)).unwrap();
+    }
     session.close().unwrap();
+    let events = history.borrow();
+    let media: Vec<_> = events
+        .iter()
+        .filter_map(|entry| match entry {
+            Exchange::Packet(Channel::Media, packet) => Some(packet),
+            _ => None,
+        })
+        .collect();
+    for (index, pool) in [53, 51, 53].into_iter().enumerate() {
+        let packet = media[index + 1];
+        assert_eq!(packet[12], 5);
+        assert_eq!(
+            packet.len(),
+            13 + 5 * config.with_bitpool(pool).frame_bytes()
+        );
+        assert!(
+            packet[13..]
+                .chunks(config.with_bitpool(pool).frame_bytes())
+                .all(|frame| frame[2] == pool)
+        );
+        assert_eq!(
+            u32::from_be_bytes(packet[4..8].try_into().unwrap()),
+            128 + index as u32 * 640
+        );
+    }
+    drop(events);
     assert!(history.borrow().iter().any(|entry|matches!(entry,Exchange::Packet(Channel::Signalling,packet) if packet[1]==3 && packet.ends_with(&[0,0,0x11,0x15,2,53]))));
 }
 
@@ -764,4 +825,47 @@ fn native_lhdc_is_explicit_negotiated_and_rejects_undersized_media() {
             .iter()
             .any(|e| matches!(e, Exchange::Open(Channel::Media)))
     );
+}
+
+#[test]
+fn native_lhdc_selected_format_reaches_negotiation_and_rtp_clock() {
+    for (rate, samples) in [(44_100, 240), (48_000, 240), (96_000, 480), (192_000, 960)] {
+        for bits in [16, 24] {
+            let (mut device, history) = headset(440);
+            let capability = bt_avdtp::lhdc::LhdcV5Config::local_capability();
+            let mut caps = vec![0x12, 2, 1, 0, 7, capability.len() as u8];
+            caps.extend_from_slice(&capability);
+            device.replies = VecDeque::from([
+                vec![2, 1, 8, 8],
+                caps,
+                vec![0x22, 3],
+                vec![0x32, 6],
+                vec![0x42, 7],
+                vec![0x52, 8],
+            ]);
+            let mut session =
+                native_profile::AudioSession::prepare_lhdcv5_format(device, rate, Some(bits))
+                    .unwrap();
+            let config = session.lhdc_config().unwrap();
+            assert_eq!((config.rate(), config.bits()), (rate, bits));
+            session.start().unwrap();
+            let mut frame = vec![0; config.frame_bytes()];
+            frame[0] = ((frame.len() - 2) / 2) as u8;
+            session.send_encoded(&frame).unwrap();
+            session.send_encoded(&frame).unwrap();
+            session.close().unwrap();
+            let events = history.borrow();
+            let media: Vec<_> = events
+                .iter()
+                .filter_map(|event| match event {
+                    Exchange::Packet(Channel::Media, bytes) => Some(bytes),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                u32::from_be_bytes(media[1][4..8].try_into().unwrap()),
+                samples
+            );
+        }
+    }
 }

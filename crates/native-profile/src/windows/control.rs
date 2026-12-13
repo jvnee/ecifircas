@@ -27,15 +27,15 @@ use windows_sys::{
                 PIPE_REJECT_REMOTE_CLIENTS, PeekNamedPipe,
             },
             Registry::{
-                HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, RegCloseKey,
-                RegCreateKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+                HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_BINARY, REG_DWORD,
+                RegCloseKey, RegCreateKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
             },
         },
     },
     w,
 };
 
-pub const PIPE_NAME: &str = "OpenLDAC.Playback.v4";
+pub const PIPE_NAME: &str = "Ecifircas.Playback.v4";
 struct Descriptor(*mut std::ffi::c_void);
 impl Descriptor {
     fn new(sddl: &str) -> io::Result<Self> {
@@ -79,7 +79,7 @@ impl Drop for Key {
     }
 }
 fn registry_path(key: u64) -> Vec<u16> {
-    format!("SOFTWARE\\OpenLDAC\\Playback\\{key:016X}")
+    format!("SOFTWARE\\Ecifircas\\Playback\\{key:016X}")
         .encode_utf16()
         .chain([0])
         .collect()
@@ -98,7 +98,7 @@ pub fn load_settings(key: u64) -> Settings {
         )
     } != 0
     {
-        return Settings::default();
+        return Settings::first_connection();
     }
     let handle = Key(handle);
     let mut value = [0_u8; 4];
@@ -115,9 +115,9 @@ pub fn load_settings(key: u64) -> Settings {
         )
     };
     if status == 0 && size == 4 && kind == REG_DWORD {
-        Settings::decode(u32::from_le_bytes(value)).unwrap_or_default()
+        Settings::decode(u32::from_le_bytes(value)).unwrap_or_else(Settings::first_connection)
     } else {
-        Settings::default()
+        Settings::first_connection()
     }
 }
 pub fn save_settings(key: u64, settings: Settings) -> io::Result<()> {
@@ -154,10 +154,105 @@ pub fn save_settings(key: u64, settings: Settings) -> io::Result<()> {
 pub fn start(control: Arc<Control>, stop: &'static AtomicBool) -> io::Result<JoinHandle<()>> {
     start_named(control, stop, PIPE_NAME)
 }
+pub fn load_equalizer(key: u64) -> Option<audio_io::equalizer::Preset> {
+    use audio_io::equalizer::{PACKET_LEN, Preset};
+    let mut handle = null_mut();
+    // Only the service's fixed device-scoped registry key is read.
+    if unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            registry_path(key).as_ptr(),
+            0,
+            KEY_QUERY_VALUE,
+            &mut handle,
+        )
+    } != 0
+    {
+        return None;
+    }
+    let handle = Key(handle);
+    let mut bytes = [0; PACKET_LEN];
+    let mut size = PACKET_LEN as u32;
+    let mut kind = 0;
+    let result = unsafe {
+        RegQueryValueExW(
+            handle.0,
+            w!("Equalizer"),
+            null_mut(),
+            &mut kind,
+            bytes.as_mut_ptr(),
+            &mut size,
+        )
+    };
+    if result != 0 || kind != REG_BINARY || size != PACKET_LEN as u32 {
+        return None;
+    }
+    let (owner, preset) = Preset::request(&bytes)?;
+    (owner == key).then_some(preset?)
+}
+fn save_equalizer(key: u64, preset: audio_io::equalizer::Preset) -> io::Result<()> {
+    if !preset.valid() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid EQ preset",
+        ));
+    }
+    let descriptor = Descriptor::new("D:P(A;;GA;;;SY)(A;;GA;;;BA)")?;
+    let attributes = descriptor.attributes();
+    let mut handle = null_mut();
+    let result = unsafe {
+        RegCreateKeyExW(
+            HKEY_LOCAL_MACHINE,
+            registry_path(key).as_ptr(),
+            0,
+            null(),
+            0,
+            KEY_SET_VALUE,
+            &attributes,
+            &mut handle,
+            null_mut(),
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::from_raw_os_error(result as i32));
+    }
+    let handle = Key(handle);
+    let mut bytes = preset.packet(key, 1);
+    bytes[..4].copy_from_slice(b"SEQ1");
+    let result = unsafe {
+        RegSetValueExW(
+            handle.0,
+            w!("Equalizer"),
+            0,
+            REG_BINARY,
+            bytes.as_ptr(),
+            bytes.len() as u32,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(result as i32))
+    }
+}
+pub fn start_equalizer(
+    control: Arc<Control>,
+    stop: &'static AtomicBool,
+) -> io::Result<JoinHandle<()>> {
+    start_server_named(control, stop, "Ecifircas.Equalizer.v1", true)
+}
 fn start_named(
     control: Arc<Control>,
     stop: &'static AtomicBool,
     name: &str,
+) -> io::Result<JoinHandle<()>> {
+    start_server_named(control, stop, name, false)
+}
+fn start_server_named(
+    control: Arc<Control>,
+    stop: &'static AtomicBool,
+    name: &str,
+    equalizer: bool,
 ) -> io::Result<JoinHandle<()>> {
     // Interactive users may exchange bytes, but cannot create another server
     // instance (FILE_CREATE_PIPE_INSTANCE aliases FILE_APPEND_DATA, bit 0x4).
@@ -174,8 +269,8 @@ fn start_named(
             PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
-            256,
-            256,
+            1024,
+            1024,
             500,
             &attributes,
         )
@@ -190,7 +285,12 @@ fn start_named(
             let handle = pipe.as_raw_handle();
             let mut connected_at = None;
             let mut received = 0;
-            let mut bytes = [0; REQUEST_LEN];
+            let request_len = if equalizer {
+                audio_io::equalizer::PACKET_LEN
+            } else {
+                REQUEST_LEN
+            };
+            let mut bytes = vec![0; request_len];
             let mut answered = false;
             while !stop.load(Ordering::Acquire) {
                 thread::sleep(Duration::from_millis(20));
@@ -229,7 +329,7 @@ fn start_named(
                 if answered || available == 0 {
                     continue;
                 }
-                let mut valid = available as usize <= REQUEST_LEN - received;
+                let mut valid = available as usize <= request_len - received;
                 if valid {
                     let mut read = 0;
                     valid = unsafe {
@@ -242,22 +342,30 @@ fn start_named(
                         )
                     } != 0;
                     received += read as usize;
-                    if valid && received < REQUEST_LEN {
+                    if valid && received < request_len {
                         continue;
                     }
                 }
                 let request = valid.then(|| Request::decode(&bytes)).flatten();
-                let mut reply = control.handle(
-                    request.unwrap_or(Request {
-                        key: 0,
-                        command: Command::Get,
-                    }),
-                    save_settings,
-                );
-                if request.is_none() {
-                    reply[5] = 1;
+                let mut reply = if equalizer {
+                    control
+                        .equalizer_exchange_with(if valid { &bytes } else { &[] }, save_equalizer)
+                        .to_vec()
                 } else {
-                    reply[4] = bytes[4];
+                    control
+                        .handle(
+                            request.unwrap_or(Request {
+                                key: 0,
+                                command: Command::Get,
+                            }),
+                            save_settings,
+                        )
+                        .to_vec()
+                };
+                if !equalizer && request.is_none() {
+                    reply[5] = 1;
+                } else if !equalizer {
+                    reply[4] = reply[4].max(bytes[4]);
                 }
                 let mut written = 0;
                 let sent = unsafe {
@@ -351,8 +459,61 @@ mod tests {
         reply
     }
     #[test]
+    fn eq_pipe_rejects_cross_device_and_malformed_requests_without_registry_writes() {
+        use audio_io::equalizer::{PACKET_LEN, Preset};
+        static EQ_STOP: AtomicBool = AtomicBool::new(false);
+        struct EqRunning(Option<JoinHandle<()>>);
+        impl Drop for EqRunning {
+            fn drop(&mut self) {
+                EQ_STOP.store(true, Ordering::Release);
+                if let Some(thread) = self.0.take() {
+                    thread.join().unwrap();
+                }
+            }
+        }
+        EQ_STOP.store(false, Ordering::Release);
+        let control = Arc::new(Control::default());
+        control.bind(77, Settings::default);
+        let name = format!("Ecifircas.Eq.Check.{}", std::process::id());
+        let mut running = EqRunning(Some(
+            start_server_named(control, &EQ_STOP, &name, true).unwrap(),
+        ));
+        let exchange = |request: &[u8]| {
+            let mut connection = client(&name);
+            connection.write_all(request).unwrap();
+            let began = Instant::now();
+            let mut reply = [0; PACKET_LEN];
+            let mut offset = 0;
+            while offset < reply.len() {
+                assert!(began.elapsed() < Duration::from_secs(3));
+                match connection.read(&mut reply[offset..]) {
+                    Ok(0) => thread::sleep(Duration::from_millis(5)),
+                    Ok(n) => offset += n,
+                    Err(error) if error.raw_os_error() == Some(232) => {
+                        thread::sleep(Duration::from_millis(5))
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            reply
+        };
+        let mut get = [0; PACKET_LEN];
+        get[..4].copy_from_slice(b"SEQ1");
+        get[4] = 1;
+        get[8..16].copy_from_slice(&77_u64.to_le_bytes());
+        assert_eq!(exchange(&get)[5], 0);
+        get[8..16].copy_from_slice(&78_u64.to_le_bytes());
+        assert_eq!(exchange(&get)[5], 2);
+        let mut invalid = Preset::default().packet(77, 1);
+        invalid[..4].copy_from_slice(b"SEQ1");
+        invalid[7] = 21;
+        assert_eq!(exchange(&invalid)[5], 1);
+        EQ_STOP.store(true, Ordering::Release);
+        running.0.take().unwrap().join().unwrap();
+    }
+    #[test]
     fn local_pipe_is_bounded_rejects_bad_messages_and_stops_with_an_idle_client() {
-        let name = format!("OpenLDAC.Test.{}", std::process::id());
+        let name = format!("Ecifircas.Test.{}", std::process::id());
         let control = Arc::new(Control::default());
         control.bind(17, Settings::default);
         let mut server = Running(Some(start_named(control.clone(), &STOP, &name).unwrap()));

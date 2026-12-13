@@ -8,7 +8,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-public static class OpenLdacDiscovery
+public static class EcifircasDiscovery
 {
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
     private static extern uint CM_Get_Device_Interface_List_SizeW(out uint size, ref Guid guid, string device, uint flags);
@@ -30,7 +30,7 @@ public static class OpenLdacDiscovery
         uint size;
         uint result = CM_Get_Device_Interface_List_SizeW(out size, ref guid, null, 0);
         if (result != 0 || size < 2 || size > 32768)
-            throw new InvalidOperationException("No present serein profile probe was found.");
+            throw new InvalidOperationException("No present ecifircas profile probe was found.");
         var buffer = new char[size];
         result = CM_Get_Device_Interface_ListW(ref guid, null, buffer, size, 0);
         if (result != 0)
@@ -56,7 +56,7 @@ public static class OpenLdacDiscovery
     }
 }
 '@
-$reply = [OpenLdacDiscovery]::Read()
+$reply = [EcifircasDiscovery]::Read()
 $result = [ordered]@{
     Abi = [BitConverter]::ToUInt32($reply, 0)
     SendMtu = [BitConverter]::ToUInt16($reply, 24)

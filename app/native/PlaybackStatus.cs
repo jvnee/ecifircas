@@ -1,10 +1,11 @@
 using System;
+using System.Diagnostics.Eventing.Reader;
 using System.Diagnostics;
 using System.Globalization;
 using System.ServiceProcess;
 using System.Text.RegularExpressions;
 
-// Measurements come from completed three-second service windows, not presets.
+// Measurements come from completed one-second service windows, not presets.
 internal sealed class PlaybackStatus {
     internal bool ServiceRunning;
     internal DateTime MeasuredAt;
@@ -23,11 +24,11 @@ internal sealed class PlaybackStatus {
         if(message.StartsWith("Open native ",StringComparison.Ordinal) && message.Contains("os error 22"))return "The Bluetooth controller rejected the audio channel. Leave the headphones on and reconnect the USB adapter.";
         if (message.Contains("connect exactly one headset")) return "More than one native headset profile is configured. Review playback setup.";
         if (message.Contains("did not advertise LDAC") || message.Contains("did not advertise SBC") || message.Contains("did not advertise AAC") || message.Contains("did not advertise aptX") || message.Contains("did not advertise LHDC")) return "The headphones do not advertise the selected codec and audio format. Choose a supported codec in Playback.";
-        if (message.Contains("bundled openldac-sbc.dll")) return "The native SBC encoder is missing. Use LDAC or install a build that includes SBC.";
-        if (message.Contains("bundled openldac-aptx.dll")) return "The native aptX encoder is missing. Use LDAC or install a build that includes aptX.";
-        if (message.Contains("bundled serein-aac.dll")) return "The peak-limited AAC encoder is missing. Install a build that includes AAC or choose another supported codec.";
-        if (message.Contains("bundled serein-sony-ldac.dll")) return "The Sony AOSP encoder is missing. Choose serein in Settings or install a build that includes Sony AOSP.";
-        if (message.Contains("bundled serein-lhdc-v5.dll")) return "The experimental LHDC V5 encoder is missing. Install a build that includes it or choose another supported codec.";
+        if (message.Contains("bundled ecifircas-sbc.dll")) return "The native SBC encoder is missing. Use LDAC or install a build that includes SBC.";
+        if (message.Contains("bundled ecifircas-aptx.dll")) return "The native aptX encoder is missing. Use LDAC or install a build that includes aptX.";
+        if (message.Contains("bundled ecifircas-aac.dll")) return "The peak-limited AAC encoder is missing. Install a build that includes AAC or choose another supported codec.";
+        if (message.Contains("bundled ecifircas-sony-ldac.dll")) return "The Sony AOSP encoder is missing. Choose ecifircas in Settings or install a build that includes Sony AOSP.";
+        if (message.Contains("bundled ecifircas-lhdc-v5.dll")) return "The experimental LHDC V5 encoder is missing. Install a build that includes it or choose another supported codec.";
         if (message.Contains("Windows audio capture") || message.Contains("WASAPI")) return "The Windows audio output is unavailable. Check Windows Sound.";
         if (message.StartsWith("Open native Bluetooth profile:", StringComparison.Ordinal)) return "The Bluetooth profile is unavailable. Check the adapter and playback setup.";
         return null;
@@ -38,7 +39,7 @@ internal sealed class PlaybackStatus {
         return ServiceRunning && Kbps.HasValue && age >= TimeSpan.FromSeconds(-2) && age <= TimeSpan.FromSeconds(12);
     }
     internal string Rate(DateTime now) {
-        return Current(now) ? Kbps.Value.ToString("0", CultureInfo.CurrentCulture) : "—";
+        return Current(now) ? Kbps.Value.ToString("0", CultureInfo.CurrentCulture) : "-";
     }
     internal string Timing(DateTime now) {
         if (!Current(now)) return "Waiting for a measurement";
@@ -60,9 +61,9 @@ internal sealed class PlaybackStatus {
             !Number(match.Groups[6].Value, out lateness) || !Number(match.Groups[7].Value, out send)) return null;
         var result = new PlaybackStatus { MeasuredAt = at, Kbps = rate, Underruns = underruns,
             ClockResets = resets, LatenessMs = lateness, SendMs = send, Codec = codec };
-        var encoder = Regex.Match(message, @" Encoder: (Sony AOSP|serein experimental)\.");
-        if (codec == "LDAC" && encoder.Success) result.Encoder = encoder.Groups[1].Value;
-        var format = Regex.Match(message, @" Format: (44100|48000|88200|96000) Hz stereo\.");
+        var encoder = Regex.Match(message, @" Encoder: (Sony AOSP|serenecore|ecifircas experimental)\.");
+        if (codec == "LDAC" && encoder.Success) result.Encoder = encoder.Groups[1].Value=="ecifircas experimental" ? "serenecore" : encoder.Groups[1].Value;
+        var format = Regex.Match(message, @" Format: (44100|48000|88200|96000|192000) Hz stereo\.");
         if (format.Success) result.SampleRate = int.Parse(format.Groups[1].Value, CultureInfo.InvariantCulture);
         var path = Regex.Match(message, @" Windows mix: ([0-9]{4,6}) Hz (16|24|32)-bit ([0-9]{1,2}) channels\. Processing: (16|24|32)-bit\.");
         if(path.Success) {
@@ -85,36 +86,39 @@ internal sealed class PlaybackStatus {
     internal static PlaybackStatus Read() {
         var result = new PlaybackStatus();
         try {
-            using (var service = new ServiceController("OpenLDACNativeLab")) {
+            using (var service = new ServiceController("EcifircasNativeLab")) {
                 result.Service = service.Status.ToString();
                 result.ServiceRunning = service.Status == ServiceControllerStatus.Running;
             }
             if (!result.ServiceRunning) return result;
-            using (var log = new EventLog("Application")) {
-                int count = log.Entries.Count;
+            var query=new EventLogQuery("Application",PathType.LogName,"*[System[Provider[@Name='EcifircasNativeLab']]]"){ReverseDirection=true};
+            using (var reader = new EventLogReader(query)) {
                 PlaybackStatus measurement = null;
-                for (int i = count - 1; i >= Math.Max(0, count - 2000); i--) {
-                    var entry = log.Entries[i];
-                    if (entry.Source != "OpenLDACNativeLab") continue;
-                    DateTime at = entry.TimeGenerated.ToUniversalTime();
+                for (int i=0;i<32;i++) {
+                    using(var entry=reader.ReadEvent()) {
+                    if(entry==null)break;
+                    DateTime at = (entry.TimeCreated ?? DateTime.MinValue).ToUniversalTime();
                     if (measurement == null && DateTime.UtcNow - at > TimeSpan.FromMinutes(1)) break;
-                    foreach (string line in entry.ReplacementStrings) {
+                    foreach (var property in entry.Properties) {
+                        string line=Convert.ToString(property.Value,CultureInfo.InvariantCulture);
                         if (measurement == null) {
                             // A later failure or new session invalidates an old rate.
                             measurement = Parse(line, at);
                             if (measurement == null) { result.RecoveryMessage = RecoveryHint(line); return result; }
                         }
-                        var format = Regex.Match(line, @"\AReady for buffered native LDAC at (44100|48000|88200|96000) Hz ");
+                        var format = Regex.Match(line, @"\AReady for buffered native LDAC at (44100|48000|88200|96000|192000) Hz ");
                         if (format.Success) measurement.SampleRate = int.Parse(format.Groups[1].Value, CultureInfo.InvariantCulture);
                     }
                     if (measurement != null && measurement.SampleRate.HasValue) break;
+                    }
                 }
                 if (measurement != null) {
                     measurement.Service = result.Service; measurement.ServiceRunning = true;
                     return measurement;
                 }
             }
-        } catch (InvalidOperationException) { result.Error = "Windows playback status is unavailable."; }
+        } catch (EventLogException) { result.Error = "Windows playback status is unavailable."; }
+        catch (InvalidOperationException) { result.Error = "Windows playback status is unavailable."; }
         catch (System.ComponentModel.Win32Exception) { result.Error = "Windows playback status is unavailable."; }
         catch (System.Security.SecurityException) { result.Error = "Windows has restricted access to the playback log."; }
         return result;

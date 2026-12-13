@@ -197,6 +197,13 @@ impl SbcConfig {
     pub fn maximum_bitpool(self) -> u8 {
         self.maximum
     }
+    /// Freeze live media to the ceiling actually offered in SetConfiguration.
+    /// A higher override requires a new configuration, not just larger frames.
+    pub fn negotiated_range(mut self) -> Self {
+        self.maximum = self.configuration_capability()[5];
+        self.bitpool = self.bitpool.min(self.maximum);
+        self
+    }
     pub fn advertised_maximum(self) -> u8 {
         self.advertised_maximum
     }

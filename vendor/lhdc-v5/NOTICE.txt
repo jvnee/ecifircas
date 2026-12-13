@@ -1,5 +1,5 @@
 LHDC V5 portable encoder: Copyright (C) 2025 The Android Open Source Project.
-Apache License 2.0. The separate serein adapter is also Apache-2.0.
+Apache License 2.0. The separate ecifircas adapter is also Apache-2.0.
 
 The FFT contains KISS FFT derived code under BSD-3-Clause:
 Copyright (c) 2003-2010, Mark Borgerding. All rights reserved.

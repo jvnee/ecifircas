@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$OutputDirectory,[string]$Zig=$env:OPENLDAC_ZIG)
+param([Parameter(Mandatory)][string]$OutputDirectory,[string]$Zig=$env:ECIFIRCAS_ZIG)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(-not $Zig){$Zig=(Get-Command zig.exe -ErrorAction Stop).Source}
@@ -20,7 +20,7 @@ $libraries=Get-ChildItem -LiteralPath $source -Directory -Filter 'lib*'
 $files=@($libraries|ForEach-Object {Get-ChildItem -LiteralPath (Join-Path $_.FullName 'src') -Filter '*.cpp' -File|Select-Object -ExpandProperty FullName})
 if($files.Count -lt 100){throw 'FDK-AAC source layout changed.'}
 $includes=@($libraries|ForEach-Object {'-I'+(Join-Path $_.FullName 'include')})
-$arguments=@('-target','x86_64-windows-gnu','-shared','-O2','-s','-fno-exceptions','-fno-rtti','-Wno-error=date-time',"-ffile-prefix-map=$root=.")+$includes+$files+@((Join-Path $root 'vendor/fdk-aac/serein-aac.cpp'),'-o',(Join-Path $output 'serein-aac.dll'))
+$arguments=@('-target','x86_64-windows-gnu','-shared','-O2','-s','-fno-exceptions','-fno-rtti','-Wno-error=date-time',"-ffile-prefix-map=$root=.")+$includes+$files+@((Join-Path $root 'vendor/fdk-aac/ecifircas-aac.cpp'),'-o',(Join-Path $output 'ecifircas-aac.dll'))
 $response=Join-Path $extract 'aac-build.rsp'
 $arguments|ForEach-Object {'"'+$_.Replace('\','/').Replace('"','\"')+'"'}|Set-Content -LiteralPath $response -Encoding ASCII
 $oldGlobal=$env:ZIG_GLOBAL_CACHE_DIR;$oldLocal=$env:ZIG_LOCAL_CACHE_DIR;$oldEpoch=$env:SOURCE_DATE_EPOCH
@@ -35,8 +35,8 @@ try {
 $bundle=Join-Path $output 'aac-source'
 [void][IO.Directory]::CreateDirectory($bundle)
 Copy-Item -LiteralPath $archive -Destination $bundle -Force
-foreach($name in 'serein-aac.cpp','NOTICE','README.md'){
+foreach($name in 'ecifircas-aac.cpp','NOTICE','README.md'){
     Copy-Item -LiteralPath (Join-Path $root ('vendor/fdk-aac/'+$name)) -Destination $bundle -Force
 }
 Copy-Item -LiteralPath (Join-Path $root 'vendor/fdk-aac/NOTICE') -Destination (Join-Path $output 'AAC-LICENSE.txt') -Force
-Get-Item -LiteralPath (Join-Path $output 'serein-aac.dll')
+Get-Item -LiteralPath (Join-Path $output 'ecifircas-aac.dll')

@@ -9,11 +9,12 @@ using System.Windows.Interop;
 // that helper instead of starting a second output switcher or shortcut owner.
 internal sealed class DesktopActivation : IDisposable {
     readonly Mutex mutex;readonly bool owner;HwndSource source;Action activate;
-    static readonly uint Message=RegisterWindowMessage("serein.desktop.activate.v1");
+    readonly uint Message;
     internal bool Existing { get { return !owner; } }
-    internal DesktopActivation(){
+    internal DesktopActivation(bool usb=false){
         string user=WindowsIdentity.GetCurrent().User.Value;
-        mutex=new Mutex(false,@"Local\serein.Desktop."+user);
+        Message=RegisterWindowMessage(usb ? "ecifircas.usb.desktop.activate.v1" : "ecifircas.desktop.activate.v1");
+        mutex=new Mutex(false,(usb ? @"Local\ecifircas.UsbDesktop." : @"Local\ecifircas.Desktop.")+user);
         try{owner=mutex.WaitOne(0,false);}catch(AbandonedMutexException){owner=true;}
     }
     internal void Notify(){if(Message!=0)PostMessage(new IntPtr(0xffff),Message,IntPtr.Zero,IntPtr.Zero);}

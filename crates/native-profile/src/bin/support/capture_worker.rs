@@ -53,7 +53,7 @@ impl CaptureWorker {
         rates: &'static [u32],
         control: Arc<Control>,
         latency: Latency,
-    ) -> io::Result<(Self, Rate)> {
+    ) -> io::Result<(Self, u32)> {
         let (sender, receiver) = mpsc::sync_channel(48);
         let (ready, format) = mpsc::sync_channel(1);
         let stop = Arc::new(AtomicBool::new(false));
@@ -64,7 +64,7 @@ impl CaptureWorker {
         let activated = active.clone();
         let sbc = Arc::new(OnceLock::<(SbcConfig, usize)>::new());
         let sbc_config = sbc.clone();
-        let lhdc = Arc::new(OnceLock::new());
+        let lhdc = Arc::new(OnceLock::<bt_avdtp::lhdc::LhdcV5Config>::new());
         let lhdc_config = lhdc.clone();
         let aac = Arc::new(OnceLock::<(u32, u16)>::new());
         let aac_bitrate = aac.clone();
@@ -72,13 +72,16 @@ impl CaptureWorker {
         let aac_supported_rate = aac_supported.clone();
         let source = Arc::new(OnceLock::new());
         let source_format = source.clone();
+        let device_key = control.device_key();
         let thread = thread::Builder::new()
             .name("native audio capture".into())
             .spawn(move || {
                 let setup = (|| {
                     let priority = crate::audio_thread::AudioThread::enter()?;
                     let settings = control.settings();
-                    let capture = if let Some(rate) = if !settings.is_ldac() {
+                    let capture = if let Some(rate) = if settings.codec == 7 {
+                        Some(settings.sample_rate().unwrap_or(48_000))
+                    } else if !settings.is_ldac() {
                         Some(48_000)
                     } else {
                         settings.sample_rate()
@@ -91,8 +94,7 @@ impl CaptureWorker {
                         }
                     }
                     .map_err(io::Error::other)?;
-                    let rate = Rate::from_hertz(capture.sample_rate())
-                        .ok_or_else(|| io::Error::other("unsupported LDAC sample rate"))?;
+                    let rate = capture.sample_rate();
                     let maximum = if settings.codec == 3 { 256_000 } else { 0 };
                     let _ = aac_supported_rate.set(maximum);
                     Ok::<_, io::Error>((priority, capture, rate, settings.codec))
@@ -122,9 +124,16 @@ impl CaptureWorker {
                 let hop = if aac_bitrate.get().is_some() {
                     1024
                 } else if active_codec == 7 {
-                    240
+                    lhdc_config
+                        .get()
+                        .expect("negotiated LHDC format")
+                        .samples_per_frame()
                 } else {
-                    usize::from(rate.samples_per_channel())
+                    usize::from(
+                        Rate::from_hertz(rate)
+                            .unwrap_or(Rate::Hz48000)
+                            .samples_per_channel(),
+                    )
                 };
                 let mut aac_encoder = aac_bitrate
                     .get()
@@ -134,10 +143,13 @@ impl CaptureWorker {
                     })
                     .transpose()
                     .map_err(io::Error::other)?;
-                let mut encoder = Stereo::new(rate, control.quality());
+                let mut encoder = Stereo::new(
+                    Rate::from_hertz(rate).unwrap_or(Rate::Hz48000),
+                    control.quality(),
+                );
                 let mut sony = if active_codec == 6 {
                     Some(
-                        audio_io::sony_ldac_encoder::SonyLdacEncoder::new(rate.hertz())
+                        audio_io::sony_ldac_encoder::SonyLdacEncoder::new(rate)
                             .map_err(io::Error::other)?,
                     )
                 } else {
@@ -158,7 +170,7 @@ impl CaptureWorker {
                     .transpose()
                     .map_err(io::Error::other)?;
                 let mut buffer = PlaybackBuffer::with_limits(
-                    rate.hertz(),
+                    rate,
                     latency.capture_ms(),
                     latency.maximum_pcm_ms(),
                 )
@@ -170,16 +182,20 @@ impl CaptureWorker {
                 let mut samples = 0_u64;
                 let mut comparison = 0;
                 let mut voice = None;
+                let mut equalizer =
+                    audio_io::equalizer::Processor::new(rate).expect("validated capture rate");
+                let mut eq_revision = u64::MAX;
+                let mut pacer = audio_io::pacing::Pacer::default();
                 while !stopping.load(Ordering::Acquire) {
                     if buffer.is_ready() {
-                        let deadline = origin
-                            + Duration::from_secs_f64(samples as f64 / f64::from(rate.hertz()));
+                        let deadline =
+                            origin + Duration::from_secs_f64(samples as f64 / f64::from(rate));
                         let now = Instant::now();
-                        let late = now.saturating_duration_since(deadline);
-                        if late >= Duration::from_millis(32) {
-                            origin += late;
-                        }
-                        thread::sleep(deadline.saturating_duration_since(now));
+                        // Recover a scheduling delay against the same sample clock.
+                        // Rebasing here would accumulate PCM latency after each stall.
+                        // Actual starvation/overflow below still resets the clock, and
+                        // the bounded encoded channel retains its existing drop policy.
+                        pacer.sleep(deadline.saturating_duration_since(now));
                     }
                     capture
                         .drain(buffer.capture_queue())
@@ -197,7 +213,9 @@ impl CaptureWorker {
                         .discarded_frames
                         .store(buffer.discarded_frames(), Ordering::Relaxed);
                     if !available {
-                        thread::sleep(Duration::from_millis(1));
+                        capture
+                            .wait_for_data(Duration::from_millis(20))
+                            .map_err(io::Error::other)?;
                         continue;
                     }
                     discontinuity |= buffer.needs_clock_reset();
@@ -207,6 +225,15 @@ impl CaptureWorker {
                         samples = 0;
                     }
                     let mut audible = false;
+                    if control.equalizer.generation() != eq_revision {
+                        if let Some((revision, key, preset)) = control.equalizer.snapshot() {
+                            if key == device_key {
+                                equalizer.request(preset);
+                                eq_revision = revision;
+                            }
+                        }
+                    }
+                    equalizer.advance_pending();
                     let settings = control.settings();
                     let depth = match settings.codec {
                         3 | 4 => Some(16),
@@ -220,14 +247,14 @@ impl CaptureWorker {
                         voice = if comparison == 0 {
                             None
                         } else {
-                            audio_io::voice_preview::VoicePreview::new(
-                                rate.hertz(),
-                                comparison == 2,
-                            )
+                            audio_io::voice_preview::VoicePreview::new(rate, comparison == 2)
                         };
                     }
                     for (index, &frame) in pcm[..hop].iter().enumerate() {
-                        let [l, r] = voice.as_mut().map_or(frame, |voice| voice.apply(frame));
+                        let equalized = equalizer.process(frame);
+                        let [l, r] = voice
+                            .as_mut()
+                            .map_or(equalized, |voice| voice.apply(equalized));
                         left[index] = depth.map_or(l, |depth| depth.quantize(l));
                         right[index] = depth.map_or(r, |depth| depth.quantize(r));
                         audible |= l.abs() > 0.00001 || r.abs() > 0.00001;

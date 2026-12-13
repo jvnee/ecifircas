@@ -13,8 +13,8 @@ if (-not $remove) { throw 'Removal action missing.' }
 # Replace machine operations with deterministic mock functions.
 $body = $remove.Clauses[0].Item2.Extent.Text
 $body = $body.Substring(1, $body.Length - 2)
-$body = $body.Replace("[OpenLdacDeviceSetup]::BindHeadset", 'Bind-TestHeadset')
-$body = $body.Replace("[OpenLdacDeviceSetup]::RemoveRender", 'Remove-TestRender')
+$body = $body.Replace("[EcifircasDeviceSetup]::BindHeadset", 'Bind-TestHeadset')
+$body = $body.Replace("[EcifircasDeviceSetup]::RemoveRender", 'Remove-TestRender')
 $body = $body.Replace('& (Join-Path $PSScriptRoot ''install-lab-service.ps1'') -Remove', 'Remove-TestService')
 # Static calls have comma-separated arguments, so use mock scriptblocks.
 $body = $body.Replace('Bind-TestHeadset($device.InstanceId,$original)', '& $bind $device.InstanceId $original')
@@ -32,7 +32,7 @@ function Get-PnpDeviceProperty {
     param($InstanceId,$KeyName)
     if ($script:restored -and $KeyName -eq 'DEVPKEY_Device_DriverInfPath') { return [pscustomobject]@{Data='microsoft_bluetooth_a2dp_src.inf'} }
     if ($script:restored) { [pscustomobject]@{Data='BthA2dp'} }
-    else { [pscustomobject]@{Data='OpenLdacProfileProbe'} }
+    else { [pscustomobject]@{Data='EcifircasProfileProbe'} }
 }
 function Remove-TestService { if ($script:failService) { throw 'mock service failure' } }
 $bind = { param($instance,$inf) $script:restored=$true }

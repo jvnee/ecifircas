@@ -1,80 +1,67 @@
-# serein 0.1.0 preview 4
+# ecifircas 0.1.0 preview 5
 
-Experimental native LDAC playback for Windows 11 x64. This build still requires
-Test Mode with Secure Boot off; the drivers are locally test-signed and the EXE
-is unsigned. The green Latest badge identifies the current download, not a
-Microsoft production signature.
+Windows 11 x64. This preview includes the current desktop interface, the
+ecifircas audio-output name and updated native playback recovery.
 
 ## Downloads
 
-- **Native setup EXE**: native LDAC. Keeps the Windows Bluetooth
-  radio driver, pairing and app-closed playback. Start here.
-- **USB app ZIP**: separate experimental USB app with LDAC,
-  SBC, SBC XQ, aptX, aptX HD, Opus Android and Opus PipeWire. Requires WinUSB
-  takeover. Do not run its driver handoff while native playback is installed.
-- **SETUP.md**: the native setup and removal guide.
-- **SHA256SUMS.txt**: download fingerprints for both packages.
+- **ecifircas-Setup-0.1.0-preview.5.exe** installs the native desktop app,
+  background playback service and test-signed audio drivers. It requires Windows
+  Test Mode and Secure Boot off. The installer is unsigned; the drivers are not
+  Microsoft signed.
+- **ecifircas-USB-0.1.0-preview.5.zip** contains the USB app, codec files and an
+  optional native installer for mode switching. Open `usb/ecifircas.exe` after
+  extracting the whole ZIP, and keep its folders together. Taking over a
+  supported radio needs administrator approval and disconnects its other
+  Bluetooth devices. Stopping playback restores the Windows driver.
+- **SHA256SUMS.txt** lists checksums for the release downloads.
 
-The project is now named serein. Existing packages retain their earlier branding
-until the replacement builds complete acceptance testing.
+There is no ARM64 package. Read the
+[native setup](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/SETUP.md),
+[USB setup](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/USB_SETUP.md)
+and [upgrade guide](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/UPGRADING.md)
+before installing. The new Windows output is **Headphones (ecifircas Audio)**.
 
 ## Changes
 
-- Repackaged the native installer to remove personal source and symbol build
-  paths from driver metadata. The drivers' executable sections and audio service
-  are unchanged. Local test certificates and checksums were regenerated.
-  Cancellation and rundown fixes in the source still need hardware acceptance
-  before being included in a native download.
+- Renamed the apps, packages, service and Windows audio output to ecifircas.
+- Updated the desktop, equalizer, tray panel, appearance settings and support tools.
+- Corrected native producer and sender clock recovery so scheduling delays do
+  not repeatedly move their sample clocks forward and accumulate queued audio.
+  Actual starvation, overflow and stream changes retain their recovery paths.
+- Reduced repeated completion-event allocation, device discovery and UI work.
+  Five matched playback runs measured about 18% less service CPU on one PC.
+  The USB preparation worker ran 2.47 times faster (2,009 to 812 ms), excluding
+  driver handoff and headphone connection. Desktop idle CPU fell 57% in a
+  separate comparison. These are workload-specific results on one PC.
+- Added HFP Guard for the selected headphone's Windows call profiles. Use a
+  separate microphone while it is enabled; Restore call audio reverses it.
+- Included Sony AOSP and serenecore LDAC choices, experimental codec backends,
+  per-device listening settings and reports users can review before sharing.
 
-- Tested XM5 USB SBC joint stereo and dual channel at bitpool 27. Dual-channel
-  music was steady at about 360 kbps. The higher-rate XQ preset remains
-  experimental; the normal path respects the receiver's advertised limit.
+The tag and automatic source archive match this release's source. Third-party
+libraries retain their licenses and bundled source notices.
 
-- Removed a redundant dual-channel encoder pass that accessed beyond its
-  scale-factor arrays. Independent FFmpeg checks passed for dual-channel,
-  stereo and joint-stereo fixtures. The app explains how to return to ordinary
-  SBC if experimental dual-channel playback is distorted.
+## Checks and limits
 
-- Fixed a slider hover/drag crash caused by WPF freezing a shared template
-  transform. Added a regression test that reproduces the frozen-transform case.
+The latest native service passed two consecutive 45-second observations with a
+Sony WH-1000XM5 and UGREEN Barrot adapter: 91 matching playback windows, no new
+underruns, clock resets or capture losses, and a clear, steady listening check.
+This covers one PC, headset and session. It does not establish universal
+compatibility or long-term stability. All 232 Rust tests passed in both default
+and release modes, along with doc tests and Clippy.
 
-- Fixed SBC capture overruns by separating WASAPI polling from codec packet
-  timing, requesting a larger capture buffer and scoping finer Windows timing to
-  playback. Soundcore Mini 3 SBC music passed a 60-second listening test with the
-  UGREEN Barrot adapter. This change is in the USB package; the native installer
-  remains unchanged.
-- The override remains opt-in, and the UI explains that a transmitted
-  bitrate does not confirm audible playback above the device's advertised limit.
+Earlier USB listening checks covered LDAC at 48 kHz with both encoders, AAC
+around 154–157 kbps, SBC bitpool 51 and 53, and XQ bitpool 27 and 38. The new USB
+package still needs its own fresh hardware acceptance. High bitpool values can
+produce silence or jitter on other receivers.
 
-- Updated the USB app in this release with SBC block size, subbands,
-  Loudness/SNR allocation, a live bitpool slider and a device-maximum override.
-  Reconnect after changing format options or enabling the override. Receiver,
-  encoder and packet-size limits are shown separately. The native installer is
-  unchanged by this USB update.
-- Refined the bitpool slider with continuous motion, a larger grab area,
-  interruptible hover/drag feedback and throttled settings writes. Stereo/joint
-  stereo with eight subbands can reach bitpool 250 when the connection allows it;
-  dual channel is limited to 128. Values above the receiver's advertised maximum
-  remain experimental.
+Use 48 kHz for USB LDAC. Higher-rate transitions have produced silence. AAC at
+256 kbps remains unconfirmed on the XM5. USB noise controls and headset playback
+gestures remain unconfirmed. aptX, LHDC V5 and Opus need matching hardware; their
+offline checks do not establish receiver compatibility. A catalog entry for a
+radio enables a guarded attempt and does not mean that radio was tested.
 
-- Added the native tray menu, diagnostics viewer and daily GitHub update checks.
-- Added Android and PipeWire Opus negotiation, packetization and a libopus encoder
-  to the separate USB build. Both formats use 48 kHz stereo, 20 ms and 256 kbps CBR.
-- Corrected codec-specific rate reporting and source capability responses.
-- Removed local build paths from the release engines and stripped debug symbols.
-- Added binary privacy checks and diagnostic address/path redaction.
-- Reworked the README codec showcase and compatibility information.
-
-All Rust tests and strict lint checks passed. The Opus DLL encoded and decoded 50
-stereo packets with channel-isolation and invalid-input checks. Its Bluetooth
-formats have not had a physical receiver test. The kernel driver binaries are
-unchanged. The service was rebuilt with private source paths remapped.
-
-Native LDAC remains fixed at its 990 preset. The existing WH-1000XM5/UGREEN Barrot
-music, volume/mute and reconnect tests are the only confirmed hardware combination.
-Other LDAC devices and Windows laptop radios use generic discovery and binding;
-this does not establish compatibility with every chip or headset.
-
-[Setup guide](https://github.com/jvnee/serein/blob/main/docs/SETUP.md) ·
-[Compatibility](https://github.com/jvnee/serein/blob/main/docs/COMPATIBILITY.md) ·
-[Third-party codec sources](https://github.com/jvnee/serein/blob/main/docs/CODEC_LICENSES.md)
+[Codec notes](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/CODECS.md)
+and [measurements](https://github.com/jvnee/ecifircas/blob/v0.1.0-preview.5/docs/PERFORMANCE.md)
+describe the tested cases and remaining limits.

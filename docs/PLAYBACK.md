@@ -32,7 +32,7 @@ a smaller negotiated packet can impose a lower rate. Offline tests selected
 The earlier Windows-encoder path played XM5 music steadily at 96 kbps, clicked
 at 128 kbps and failed at higher rates. Deliberately splitting 96 kbps frames
 also failed. A peak-limited FDK prototype at 128 kbps passed a listening check;
-the packet-size-aware targets above still need receiver acceptance. AAC remains
+the packet-size-aware 154 kbps target passed steady, clear music playback on the XM5. Higher targets still need compatible receiver acceptance. AAC remains
 experimental. Adaptive quality is LDAC-only, and receivers requiring 44.1 kHz
 AAC are not supported by this path yet. The published installer does not yet
 include these codecs.
@@ -71,7 +71,7 @@ their original tier and order. LDAC remains lossy at every setting.
 
 ### LDAC encoder
 
-Settings offers Sony AOSP and ecifircas's independent encoder. Both use the same
+Settings offers Sony AOSP and the independent serenecore encoder. Both use the same
 negotiated Bluetooth format and quality controls. Sony AOSP is optional and
 requires the matching bundled DLL; the service reports a missing backend instead
 of silently substituting another one. The choice is saved for each device.
@@ -79,7 +79,7 @@ of silently substituting another one. The choice is saved for each device.
 The Sony wrapper produces identical output to upstream `libldacBT` for the tested
 tone/transient fixtures at four sample rates and three quality tiers, including
 live tier changes. This is an offline adapter check. The existing listening and
-recovery results use ecifircas's encoder; Sony receiver acceptance remains pending.
+recovery results use serenecore. Sony AOSP passed steady, clear native playback on the XM5 at 44.1 kHz/909 kbps, 48/96 kHz/990 kbps and 88.2 kHz/606 kbps. A service-only restart with the app closed returned steady playback. Active adapter removal/replug also returned automatically and steadily with Sony AOSP. Sleep/resume also returned automatically and steadily with the desktop app closed.
 
 ## Stability trials and desktop controls
 
@@ -204,7 +204,15 @@ the listening result is supplied by the person testing.
 
 ## Offline AAC checks
 
-`tools/check-aac-packet-budget.ps1 -Dll <serein-aac.dll> -Ffmpeg <ffmpeg.exe>`
+`tools/check-aac-mtu-transitions.ps1 -Dll <ecifircas-aac.dll> -Ffmpeg <ffmpeg.exe>`
+checks the playback encoder across confirmed 440, 895, 1024 and 440-byte media
+limits. It verifies complete packets, continuous RTP sequence/sample clocks,
+independent decoding, exact sample counts and stereo signal levels. Invalid
+budget changes must preserve the previous encoder. Large-budget stages reach
+the 256 kbps encoder target; this does not prove a physical receiver advertises
+those larger limits.
+
+`tools/check-aac-packet-budget.ps1 -Dll <ecifircas-aac.dll> -Ffmpeg <ffmpeg.exe>`
 checks the current FDK backend with tone and complex audio at four media packet
 limits. It independently decodes both ADTS and LATM fixtures, checks exact sample
 counts and requires every encoded frame to fit one packet. Build the DLL and
@@ -227,18 +235,18 @@ media packet size to help diagnose receiver failures.
 
 Native and USB builds can include LHDC V5 through a separate optional encoder
 DLL. Select it explicitly; automatic codec choice does not select this untested
-receiver path. The initial format is 400 kbps, 48 kHz stereo, with 16/24-bit input
+receiver path. The local implementation targets 400 kbps at 44.1, 48, 96 or 192 kHz stereo, with 16/24-bit input
 chosen from the receiver's advertised capabilities. The media channel must allow
 at least 314 bytes. Windows pairing remains intact on the native path; the USB
 app still requires control of the adapter.
 
 This supports V5 version 1 and 5 ms lossy frames. It does not support V3/V4,
-lossless extensions, 96/192 kHz or adaptive LHDC bitrate. Neither the XM5 nor the
+lossless extensions or adaptive LHDC bitrate. Neither the XM5 nor the
 Mini 3 can validate LHDC receiver playback.
 
 `tools/build-lhdc-v5.ps1` builds the pinned encoder and its license/source bundle.
 `audio-io`'s `lhdc-v5-check` example exercises the actual DLL loader and 400 frames
-per input depth. `tools/check-lhdc-v5.ps1 -DecoderDirectory <decoder>` checks a
+per rate/depth combination. All eight combinations also pass the separate decoder checks for sample counts, channel isolation and calibrated tone level. `tools/check-lhdc-v5.ps1 -DecoderDirectory <decoder>` checks a
 separate decoder from WillyBilly06/LHDC-V5-Decoder revision
 `cf857ce1a1429965e161e54adbc3f293fd9ce273`. Tone level assertions account for that
 decoder's documented output calibration. Correct offline output is useful
@@ -246,7 +254,7 @@ evidence, but physical receiver acceptance is still required.
 
 ## Offline aptX checks
 
-`tools/check-aptx-fidelity.ps1 -Dll <openldac-aptx.dll> -Ffmpeg <ffmpeg.exe>`
+`tools/check-aptx-fidelity.ps1 -Dll <ecifircas-aptx.dll> -Ffmpeg <ffmpeg.exe>`
 encodes separate left/right tones through the playback encoder and decodes both
 classic aptX and aptX HD independently. It checks exact sample counts, tone levels
 and channel isolation. The DLL is loaded from an isolated test directory; no

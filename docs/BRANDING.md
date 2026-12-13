@@ -30,7 +30,8 @@ paired device names can be personal.
 
 ## Existing installations
 
-The project page and showcase use ecifircas. Existing preview downloads keep
-some earlier executable filenames, service identifiers and Windows audio-device
-names. Follow the names in the guide for your installed release. Updating the
-project page does not change an installed driver or its saved settings.
+The rename keeps the installed service identifiers, driver hardware IDs,
+control-pipe name and saved-state locations. These are compatibility contracts;
+changing them would make an existing installation look missing. New driver
+packages use the ecifircas display name. An installed output can retain its earlier
+display name until its driver package is updated.

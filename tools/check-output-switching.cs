@@ -13,22 +13,27 @@ internal static class CheckOutputSwitching {
     }
     static void Assert(bool value){if(!value)throw new Exception("Output switching regression.");}
     static void Main(){
+        var previous=new AudioDefaults("speakers","speakers");var desired=new AudioDefaults("ecifircas","ecifircas");
+        Assert(!WindowsAudioOutputs.NeedsMultimediaChange(previous,desired,new AudioDefaults("ecifircas","ecifircas")));
+        Assert(WindowsAudioOutputs.NeedsMultimediaChange(previous,desired,new AudioDefaults("ecifircas","speakers")));
+        bool refused=false;try{WindowsAudioOutputs.NeedsMultimediaChange(previous,desired,new AudioDefaults("ecifircas","manual"));}catch(InvalidOperationException){refused=true;}Assert(refused);
+        Assert(typeof(WindowsAudioOutputs).GetNestedType("IMMDeviceCollection",System.Reflection.BindingFlags.NonPublic).GUID==new Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"));
         var audio=new FakeAudio();var policy=new OutputSwitching(audio);
-        policy.Observe(false,true,"serein","speakers");Assert(audio.Writes==0);
-        policy.Observe(true,true,"serein","speakers");Assert(audio.Current.Is("serein") && audio.Writes==1);
-        for(int i=0;i<5;i++)policy.Observe(true,true,"serein","speakers");Assert(audio.Writes==1);
+        policy.Observe(false,true,"ecifircas","speakers");Assert(audio.Writes==0);
+        policy.Observe(true,true,"ecifircas","speakers");Assert(audio.Current.Is("ecifircas") && audio.Writes==1);
+        for(int i=0;i<5;i++)policy.Observe(true,true,"ecifircas","speakers");Assert(audio.Writes==1);
         audio.Current=new AudioDefaults("iem","iem");
-        for(int i=0;i<5;i++)policy.Observe(true,true,"serein","speakers");Assert(audio.Current.Is("iem") && audio.Writes==1);
-        policy.Observe(true,false,"serein","speakers");Assert(audio.Current.Is("iem"));
-        policy.Observe(true,true,"serein","speakers");Assert(audio.Current.Is("serein"));
-        audio.Available=false;policy.Observe(true,false,"serein","speakers");Assert(audio.Current.Is("serein"));
-        audio.Available=true;policy.Observe(true,false,"serein","speakers");Assert(audio.Current.Is("speakers"));
-        policy.Observe(true,true,"serein","speakers");policy.Observe(false,true,"serein","speakers");Assert(audio.Current.Is("speakers"));
+        for(int i=0;i<5;i++)policy.Observe(true,true,"ecifircas","speakers");Assert(audio.Current.Is("iem") && audio.Writes==1);
+        policy.Observe(true,false,"ecifircas","speakers");Assert(audio.Current.Is("iem"));
+        policy.Observe(true,true,"ecifircas","speakers");Assert(audio.Current.Is("ecifircas"));
+        audio.Available=false;policy.Observe(true,false,"ecifircas","speakers");Assert(audio.Current.Is("ecifircas"));
+        audio.Available=true;policy.Observe(true,false,"ecifircas","speakers");Assert(audio.Current.Is("speakers"));
+        policy.Observe(true,true,"ecifircas","speakers");policy.Observe(false,true,"ecifircas","speakers");Assert(audio.Current.Is("speakers"));
         audio=new FakeAudio {ChangedWhileSetting=true};policy=new OutputSwitching(audio);
-        policy.Observe(true,true,"serein","speakers");Assert(audio.Current.Is("manual") && audio.Writes==0);
+        policy.Observe(true,true,"ecifircas","speakers");Assert(audio.Current.Is("manual") && audio.Writes==0);
         // A failed acquisition must not keep stealing a newly chosen output.
-        policy.Observe(true,true,"serein","speakers");Assert(audio.Current.Is("manual") && audio.Writes==0);
-        policy.DisabledWithoutOwnership();policy.Observe(true,true,"serein","speakers");Assert(audio.Current.Is("serein") && audio.Writes==1);
+        policy.Observe(true,true,"ecifircas","speakers");Assert(audio.Current.Is("manual") && audio.Writes==0);
+        policy.DisabledWithoutOwnership();policy.Observe(true,true,"ecifircas","speakers");Assert(audio.Current.Is("ecifircas") && audio.Writes==1);
         Assert(!WindowsAudioOutputs.ValidId("bad\nendpoint"));Assert(!WindowsAudioOutputs.ValidId(new string('x',1025)));
         Console.WriteLine("Output switching respects opt-in, manual overrides, disappearing fallbacks and reconnects. No Windows output was changed.");
     }

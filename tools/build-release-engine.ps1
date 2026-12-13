@@ -15,7 +15,7 @@ try {
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
     Push-Location $root
     try {
-        if ($Engine -eq 'native') { & $Cargo build --locked --release -p native-profile --bin profile-service }
+        if ($Engine -eq 'native') { & $Cargo build --locked --release -p native-profile --bins }
         else { & $Cargo build --locked --release -p bt-hci --example probe-winusb }
         if ($LASTEXITCODE) { throw 'Release engine build failed.' }
     } finally { Pop-Location }

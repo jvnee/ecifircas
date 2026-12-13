@@ -27,20 +27,20 @@ impl BondStore {
     pub(super) fn new(controller: Address, peer: Address) -> Result<Self, String> {
         let name = format!("{}-{}", controller.to_hex(), peer.to_hex());
         let file = format!("{name}.key");
-        let root = match std::env::var_os("OPENLDAC_BOND_ROOT") {
+        let root = match std::env::var_os("ECIFIRCAS_BOND_ROOT") {
             Some(root) => PathBuf::from(root),
             None => PathBuf::from(
                 std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is unavailable")?,
             )
-            .join("OpenLDAC")
+            .join("Ecifircas")
             .join("bonds"),
         };
         Ok(Self {
             path: root.join(&file),
-            legacy: std::env::var_os("OPENLDAC_LEGACY_BONDS")
+            legacy: std::env::var_os("ECIFIRCAS_LEGACY_BONDS")
                 .map(|legacy| PathBuf::from(legacy).join(&file)),
             // DPAPI entropy is part of the saved key format, not display branding.
-            context: format!("OpenLDAC BR/EDR link key v1 {name}"),
+            context: format!("Ecifircas BR/EDR link key v1 {name}"),
         })
     }
 
@@ -52,31 +52,32 @@ impl BondStore {
         let file = match file {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("Open serein bond: {error}")),
+            Err(error) => return Err(format!("Open ecifircas bond: {error}")),
         };
         let mut sealed = Vec::new();
         file.take(MAX_PROTECTED_KEY + 1)
             .read_to_end(&mut sealed)
-            .map_err(|error| format!("Read serein bond: {error}"))?;
+            .map_err(|error| format!("Read ecifircas bond: {error}"))?;
         if sealed.is_empty() || sealed.len() as u64 > MAX_PROTECTED_KEY {
-            return Err("Invalid serein bond file size.".into());
+            return Err("Invalid ecifircas bond file size.".into());
         }
         let plaintext = crypt(&mut sealed, &self.context, false)?;
         let bytes = plaintext
             .bytes()
             .try_into()
-            .map_err(|_| "Incorrect serein link-key length")?;
+            .map_err(|_| "Incorrect ecifircas link-key length")?;
         LinkKey::new(bytes)
             .map(Some)
-            .map_err(|_| "Invalid serein link key".into())
+            .map_err(|_| "Invalid ecifircas link key".into())
     }
 
     pub(super) fn prepare(&self) -> Result<(), String> {
         let folder = self
             .path
             .parent()
-            .ok_or("Could not locate the serein bond folder")?;
-        fs::create_dir_all(folder).map_err(|error| format!("Prepare serein bond folder: {error}"))
+            .ok_or("Could not locate the ecifircas bond folder")?;
+        fs::create_dir_all(folder)
+            .map_err(|error| format!("Prepare ecifircas bond folder: {error}"))
     }
 
     pub(super) fn save(&self, key: &LinkKey, replace_existing: bool) -> Result<(), String> {
@@ -95,14 +96,14 @@ impl BondStore {
             .create_new(true)
             .write(true)
             .open(&temp)
-            .map_err(|error| format!("Create temporary serein bond: {error}"))?;
+            .map_err(|error| format!("Create temporary ecifircas bond: {error}"))?;
         let result = file.write_all(sealed.bytes()).and_then(|_| file.sync_all());
         drop(file);
         let result = result.and_then(|_| move_key(&temp, &self.path, replace_existing));
         if result.is_err() {
             let _ = fs::remove_file(&temp);
         }
-        result.map_err(|error| format!("Save serein bond: {error}"))
+        result.map_err(|error| format!("Save ecifircas bond: {error}"))
     }
 }
 
@@ -192,12 +193,12 @@ fn crypt(data: &mut [u8], context: &str, protect: bool) -> Result<CryptOutput, S
     };
     if result == 0 {
         return Err(format!(
-            "Windows DPAPI could not process the serein bond: {}",
+            "Windows DPAPI could not process the ecifircas bond: {}",
             io::Error::last_os_error()
         ));
     }
     if output.0.pbData.is_null() || output.0.cbData == 0 {
-        return Err("DPAPI returned an empty serein bond.".into());
+        return Err("DPAPI returned an empty ecifircas bond.".into());
     }
     Ok(output)
 }
@@ -212,7 +213,7 @@ mod tests {
         let peer = Address::from_hex("111213141516").unwrap();
         let mut store = BondStore::new(controller, peer).unwrap();
         let folder = std::env::temp_dir().join(format!(
-            "serein-bond-{}-{}",
+            "ecifircas-bond-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -233,7 +234,7 @@ mod tests {
         let mut key = [0xc2; 16];
         let protected = crypt(
             &mut key,
-            "OpenLDAC BR/EDR link key v1 010203040506-111213141516",
+            "Ecifircas BR/EDR link key v1 010203040506-111213141516",
             true,
         )
         .unwrap();
@@ -244,11 +245,11 @@ mod tests {
     #[test]
     fn windows_dpapi_round_trips_only_with_the_matching_bond_context() {
         let mut test_key = [0xc1; 16];
-        let protected = crypt(&mut test_key, "serein test bond", true).unwrap();
+        let protected = crypt(&mut test_key, "ecifircas test bond", true).unwrap();
         let mut ciphertext = protected.bytes().to_vec();
         assert_ne!(ciphertext, test_key);
         assert_eq!(
-            crypt(&mut ciphertext, "serein test bond", false)
+            crypt(&mut ciphertext, "ecifircas test bond", false)
                 .unwrap()
                 .bytes(),
             test_key

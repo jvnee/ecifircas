@@ -9,7 +9,7 @@ use windows_sys::Win32::Devices::Bluetooth::{
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_NO_MORE_ITEMS};
 
 pub fn print() -> Result<(), String> {
-    println!("serein controller diagnostic (read-only status)");
+    println!("ecifircas controller diagnostic (read-only status)");
     let params = BLUETOOTH_FIND_RADIO_PARAMS {
         dwSize: size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
     };

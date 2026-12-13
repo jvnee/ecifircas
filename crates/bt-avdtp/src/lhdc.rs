@@ -1,18 +1,36 @@
-//! Experimental LHDC V5: version 1, 48 kHz stereo, 5 ms lossy frames.
+//! Experimental LHDC V5: version 1, stereo, complete five-ms frames.
 use crate::a2dp::MediaError;
 use crate::{Capability, Error, MEDIA_CODEC, MEDIA_TRANSPORT};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LhdcV5Config {
     bits: u8,
+    rate: u32,
 }
 impl LhdcV5Config {
     pub const SAMPLES: usize = 240;
     pub const MIN_MEDIA_MTU: u16 = 314;
     pub const fn local_capability() -> [u8; 13] {
-        [0, 0xff, 0x3a, 5, 0, 0, 0x35, 0x4c, 0x10, 0x16, 0x11, 0, 0]
+        [0, 0xff, 0x3a, 5, 0, 0, 0x35, 0x4c, 0x35, 0x16, 0x11, 0, 0]
     }
     pub fn select(caps: &[Capability<'_>]) -> Result<Self, Error> {
+        Self::select_format(caps, 48_000, None)
+    }
+    pub fn select_format(
+        caps: &[Capability<'_>],
+        rate: u32,
+        bits: Option<u8>,
+    ) -> Result<Self, Error> {
+        let rate_mask = match rate {
+            44_100 => 0x20,
+            48_000 => 0x10,
+            96_000 => 4,
+            192_000 => 1,
+            _ => return Err(Error::UnsupportedCodec),
+        };
+        if bits.is_some_and(|bits| bits != 16 && bits != 24) {
+            return Err(Error::UnsupportedCodec);
+        }
         if !caps
             .iter()
             .any(|c| c.category == MEDIA_TRANSPORT && c.bytes.is_empty())
@@ -24,7 +42,7 @@ impl LhdcV5Config {
             let b = cap.bytes;
             if b.len() != 13
                 || b[..8] != local[..8]
-                || b[8] & 0x10 == 0
+                || b[8] & rate_mask == 0
                 || b[8] & !0x35 != 0
                 || b[9] & 8 != 0
                 || b[10] & 0x11 != 0x11
@@ -33,28 +51,45 @@ impl LhdcV5Config {
             {
                 continue;
             }
-            let bits = if b[9] & 2 != 0 {
+            let bits = if bits != Some(16) && b[9] & 2 != 0 {
                 24
-            } else if b[9] & 4 != 0 {
+            } else if bits != Some(24) && b[9] & 4 != 0 {
                 16
             } else {
                 continue;
             };
-            return Ok(Self { bits });
+            return Ok(Self { bits, rate });
         }
         Err(Error::UnsupportedCodec)
     }
     pub const fn bits(self) -> u8 {
         self.bits
     }
+    pub const fn rate(self) -> u32 {
+        self.rate
+    }
+    pub const fn samples_per_frame(self) -> usize {
+        match self.rate {
+            96_000 => 480,
+            192_000 => 960,
+            _ => 240,
+        }
+    }
     pub const fn bitrate(self) -> u32 {
         400_000
     }
     pub const fn frame_bytes(self) -> usize {
-        252
+        if self.rate == 44_100 { 274 } else { 252 }
     }
     pub fn capability(self) -> [u8; 13] {
         let mut bytes = Self::local_capability();
+        bytes[8] = match self.rate {
+            44_100 => 0x20,
+            48_000 => 0x10,
+            96_000 => 4,
+            192_000 => 1,
+            _ => unreachable!(),
+        };
         bytes[9] = 0xd0 | if self.bits == 24 { 2 } else { 4 };
         bytes
     }

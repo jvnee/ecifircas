@@ -42,7 +42,7 @@ $flags = @('-target', 'x86_64-windows-msvc', '-nostdlib', '-nostdinc', '-ffreest
     '-DWINVER=0x0A00', '-Wall', '-Wextra', '-Werror')
 $flags += "-ffile-prefix-map=$((Resolve-Path (Join-Path $PSScriptRoot '../..')).Path)=."
 foreach ($header in $headers) { $flags += @('-isystem', $header) }
-if ($TraceBluetooth) { $flags += '-DOPENLDAC_TRACE_BLUETOOTH=1' }
+if ($TraceBluetooth) { $flags += '-DECIFIRCAS_TRACE_BLUETOOTH=1' }
 
 $objects = foreach ($source in 'avdtp_transport', 'profile_probe', 'kernel_memory', 'open_operation') {
     $object = Join-Path $OutputDirectory "$source.obj"
@@ -51,22 +51,22 @@ $objects = foreach ($source in 'avdtp_transport', 'profile_probe', 'kernel_memor
     $object
 }
 
-$output = Join-Path $OutputDirectory 'OpenLdacProfileProbe.sys'
+$output = Join-Path $OutputDirectory 'EcifircasProfileProbe.sys'
 $linkFlags = @('/entry:FxDriverEntry', '/subsystem:native,10.0', '/filealign:4096', '/driver', '/nodefaultlib', '/dynamicbase', '/nxcompat',
-    '/debug:full', '/pdbaltpath:OpenLdacProfileProbe.pdb', "/pdb:$OutputDirectory/OpenLdacProfileProbe.pdb", "/out:$output")
+    '/debug:full', '/pdbaltpath:EcifircasProfileProbe.pdb', "/pdb:$OutputDirectory/EcifircasProfileProbe.pdb", "/out:$output")
 & $Linker @linkerOptions @linkFlags @objects "$framework/wdfdriverentry.lib" "$framework/wdfldr.lib" "$libs/ntoskrnl.lib" "$libs/bufferoverflowfastfailk.lib"
 if ($LASTEXITCODE) { throw 'Could not link the profile probe.' }
 
 $renderObject = Join-Path $OutputDirectory 'render_endpoint.obj'
-$renderDriver = Join-Path $OutputDirectory 'OpenLdacRender.sys'
+$renderDriver = Join-Path $OutputDirectory 'EcifircasRender.sys'
 $renderFlags = $flags.Where({ $_ -notlike '-DNTDDI_VERSION=*' })
-if ($TraceRender) { $renderFlags += '-DOPENLDAC_TRACE_RENDER=1' }
+if ($TraceRender) { $renderFlags += '-DECIFIRCAS_TRACE_RENDER=1' }
 & $Zig cc @renderFlags -DNTDDI_VERSION=0x0A00000B -Wno-unused-command-line-argument -std=c++20 -fno-exceptions -fno-rtti -c "$PSScriptRoot/render_endpoint.cpp" -o $renderObject
 if ($LASTEXITCODE) { throw 'Could not compile the WaveRT endpoint.' }
-& $Linker @linkerOptions /entry:DriverEntry /subsystem:native,10.0 /filealign:4096 /driver:wdm /nodefaultlib /dynamicbase /nxcompat /debug:full /pdbaltpath:OpenLdacRender.pdb "/pdb:$OutputDirectory/OpenLdacRender.pdb" "/out:$renderDriver" $renderObject "$OutputDirectory/kernel_memory.obj" "$libs/portcls.lib" "$libs/ksguid.lib" "$libs/ntoskrnl.lib" "$libs/bufferoverflowfastfailk.lib"
+& $Linker @linkerOptions /entry:DriverEntry /subsystem:native,10.0 /filealign:4096 /driver:wdm /nodefaultlib /dynamicbase /nxcompat /debug:full /pdbaltpath:EcifircasRender.pdb "/pdb:$OutputDirectory/EcifircasRender.pdb" "/out:$renderDriver" $renderObject "$OutputDirectory/kernel_memory.obj" "$libs/portcls.lib" "$libs/ksguid.lib" "$libs/ntoskrnl.lib" "$libs/bufferoverflowfastfailk.lib"
 if ($LASTEXITCODE) { throw 'Could not link the WaveRT endpoint.' }
 
-Copy-Item -LiteralPath "$PSScriptRoot/OpenLdacProfileProbe.inf", "$PSScriptRoot/OpenLdacRender.inf", "$PSScriptRoot/read-probe.ps1" -Destination $OutputDirectory
+Copy-Item -LiteralPath "$PSScriptRoot/EcifircasProfileProbe.inf", "$PSScriptRoot/EcifircasRender.inf", "$PSScriptRoot/read-probe.ps1" -Destination $OutputDirectory
 if ($Cargo) {
     $repo = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
     $target = Join-Path $repo 'target'

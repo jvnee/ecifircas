@@ -7,6 +7,75 @@ use bt_l2cap::{Channel, Frame, encode_frame};
 use std::collections::VecDeque;
 use std::time::Instant;
 
+#[test]
+fn usb_sbc_live_bitpool_stays_within_the_range_sent_in_set_configuration() {
+    use avdtp_session::{CodecChoice, candidates};
+    use bt_avdtp::{
+        Capability,
+        a2dp::{FixedCodec, SbcOptions},
+    };
+    let caps = [
+        Capability {
+            category: 1,
+            bytes: &[],
+        },
+        Capability {
+            category: 7,
+            bytes: &[0, 0, 0x3f, 0xff, 2, 27],
+        },
+    ];
+    for requested in [51, 53] {
+        let options = SbcOptions {
+            bitpool: requested,
+            override_maximum: true,
+            ..Default::default()
+        };
+        let choices = candidates(
+            CodecChoice::Sbc,
+            1,
+            &caps,
+            48000,
+            Some(options),
+            (true, true),
+        );
+        let Some(FixedCodec::Sbc(config)) = choices[0].codec else {
+            panic!("Expected SBC")
+        };
+        assert_eq!(config.configuration_capability()[5], requested);
+        assert_eq!(
+            config.maximum_bitpool(),
+            requested,
+            "Live encoder range exceeded the agreed configuration"
+        );
+        assert_eq!(config.with_bitpool(250).bitpool(), requested);
+    }
+}
+
+#[test]
+fn usb_aac_negotiates_only_advertised_stereo_and_admits_complete_frame_budget() {
+    use avdtp_session::{CodecChoice, candidates, validate_live};
+    use bt_avdtp::{Capability, a2dp::FixedCodec};
+    use ldac_core::encode::Quality;
+    let caps = [
+        Capability {
+            category: 1,
+            bytes: &[],
+        },
+        Capability {
+            category: 7,
+            bytes: &[0, 2, 0x40, 0, 0x84, 3, 0xe8, 0],
+        },
+    ];
+    let options = candidates(CodecChoice::Aac, 1, &caps, 48000, None, (true, true));
+    assert_eq!(options.len(), 1);
+    for mtu in [220, 440, 672, 895] {
+        let (_, codec, _) = validate_live(options[0].codec, Quality::Kbps990, false, mtu).unwrap();
+        assert!(matches!(codec, Some(FixedCodec::Aac { mtu: admitted, .. }) if admitted == mtu));
+    }
+    assert!(validate_live(options[0].codec, Quality::Kbps990, false, 48).is_none());
+    assert!(candidates(CodecChoice::Aac, 1, &caps[..1], 48000, None, (true, true)).is_empty());
+}
+
 #[derive(Default)]
 struct Peer {
     incoming: VecDeque<Vec<u8>>,
@@ -104,6 +173,113 @@ impl Wire for Peer {
 fn setup(peer: &mut Peer) -> (Source, Channel) {
     let channel = Signalling(peer).open_channel(0x40, 1, None).unwrap();
     (Source::new(1).unwrap(), channel)
+}
+
+#[test]
+fn reconfiguration_during_playback_is_not_misreported_as_a_disconnect() {
+    struct WireQueue {
+        input: VecDeque<Vec<u8>>,
+        output: Vec<Vec<u8>>,
+    }
+    impl Wire for WireQueue {
+        fn send(&mut self, packet: &[u8]) -> Result<(), String> {
+            self.output.push(packet.to_vec());
+            Ok(())
+        }
+        fn receive(&mut self, _: Instant) -> Result<Vec<u8>, String> {
+            self.input
+                .pop_front()
+                .ok_or("missing scripted configuration reply".into())
+        }
+    }
+    fn opened(local: u8, first: u8) -> Channel {
+        let mut channel = Channel::new(bt_l2cap::AVDTP_PSM, u16::from(local), 672, first).unwrap();
+        channel.connect().unwrap();
+        channel
+            .on_signalling(
+                &encode_frame(1, &[3, first, 8, 0, local + 0x40, 0, local, 0, 0, 0, 0, 0]).unwrap(),
+            )
+            .unwrap();
+        channel
+            .on_signalling(&encode_frame(1, &[5, first + 1, 6, 0, local, 0, 0, 0, 0, 0]).unwrap())
+            .unwrap();
+        channel
+            .on_signalling(&encode_frame(1, &[4, 90, 8, 0, local, 0, 0, 0, 1, 2, 0xb8, 1]).unwrap())
+            .unwrap();
+        channel
+    }
+    for local in [0x40, 0x41] {
+        let mut control = opened(0x40, 1);
+        let mut media = opened(0x41, 16);
+        let id = if local == 0x40 { 3 } else { 18 };
+        let mut wire = WireQueue {
+            input: VecDeque::from([encode_frame(1, &[5, id, 6, 0, local, 0, 0, 0, 0, 0]).unwrap()]),
+            output: Vec::new(),
+        };
+        let mut source = Source::new(1).unwrap();
+        let request = encode_frame(1, &[4, 91, 8, 0, local, 0, 0, 0, 1, 2, 0x7f, 3]).unwrap();
+        Signalling(&mut wire)
+            .route(&mut source, &mut control, Some(&mut media), &request)
+            .unwrap();
+        Signalling(&mut wire)
+            .wait_channels(&mut source, &mut control, Some(&mut media))
+            .unwrap();
+        assert!(control.is_open() && media.is_open());
+        assert_eq!(
+            if local == 0x40 {
+                control.remote_mtu()
+            } else {
+                media.remote_mtu()
+            },
+            Some(895)
+        );
+        assert_eq!(wire.output.len(), 1);
+    }
+}
+
+#[test]
+fn aac_prepare_preserves_large_receiver_packets_instead_of_the_ldac_transfer_cap() {
+    use avdtp_session::{CodecChoice, candidates, validate_live};
+    use bt_avdtp::{Capability, a2dp::FixedCodec};
+    use ldac_core::encode::Quality;
+    let caps = [
+        Capability {
+            category: 1,
+            bytes: &[],
+        },
+        Capability {
+            category: 7,
+            bytes: &[0, 2, 0x40, 0, 0x84, 3, 0xe8, 0],
+        },
+    ];
+    let mut peer = Peer {
+        mtu: 895,
+        ..Peer::default()
+    };
+    let (mut source, mut channel) = setup(&mut peer);
+    source.advertise_codec(caps[1].bytes).unwrap();
+    let options = candidates(CodecChoice::Aac, 2, &caps, 48000, None, (true, true));
+    let (_, (mtu, codec, _)) = Signalling(&mut peer)
+        .select(&mut source, &mut channel, options, |codec, mtu| {
+            validate_live(codec, Quality::Kbps990, false, mtu)
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(mtu, 895);
+    assert!(matches!(codec, Some(FixedCodec::Aac { mtu: 895, .. })));
+    let media_configuration = peer.sent.iter().find_map(|packet| {
+        let frame = Frame::parse(packet).ok()?;
+        let p = frame.payload;
+        (frame.cid == 1 && p.len() >= 12 && p[0] == 4 && p[4..6] == [0x81, 0])
+            .then(|| u16::from_le_bytes([p[10], p[11]]))
+    });
+    assert_eq!(media_configuration, Some(895));
+    assert_eq!(
+        bt_avdtp::aac::AacFrameBudget::for_mtu(mtu, 256_000)
+            .unwrap()
+            .bitrate(),
+        256_000
+    );
 }
 fn attempt(
     peer: &mut Peer,

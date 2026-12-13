@@ -133,8 +133,13 @@ impl Stereo {
         let header = Header::new(self.rate, Channels::Stereo, payload_bytes as u16, 0)
             .map_err(|_| Error::BitBudget)?;
         let mut bits = BitWriter {
-            bytes: header.bytes().to_vec(),
+            bytes: {
+                let mut bytes = Vec::with_capacity(frame_bytes);
+                bytes.extend_from_slice(&header.bytes());
+                bytes
+            },
             used: 0,
+            pending: 0,
         };
         bits.write(bands - 2, 4);
         bits.write(0, 1); // No band extension.
@@ -156,6 +161,9 @@ impl Stereo {
         bits.write(0, 2); // Two-bit delta alphabet on the right.
         bits.write(0, units as u8); // A zero delta is a single zero bit.
         bits.write_spectrum(&r, &allocation.widths[..units]);
+        if bits.used != 0 {
+            bits.bytes.push((bits.pending << (8 - bits.used)) as u8);
+        }
         bits.bytes.resize(frame_bytes, 0x01);
         Ok(bits.bytes)
     }
@@ -212,18 +220,20 @@ fn allocate(indices: &[u8], budget: usize) -> Result<Allocation, Error> {
 struct BitWriter {
     bytes: Vec<u8>,
     used: u8,
+    pending: u64,
 }
 
 impl BitWriter {
     fn write(&mut self, value: u32, width: u8) {
-        for shift in (0..width).rev() {
-            if self.used == 0 {
-                self.bytes.push(0);
-            }
-            let last = self.bytes.len() - 1;
-            self.bytes[last] |= ((value >> shift) as u8 & 1) << (7 - self.used);
-            self.used = (self.used + 1) % 8;
+        // At most seven pending bits plus a u32 value fit in this reservoir.
+        // Emit complete bytes; the caller flushes the last partial byte once.
+        self.pending = (self.pending << width) | (u64::from(value) & ((1_u64 << width) - 1));
+        self.used += width;
+        while self.used >= 8 {
+            self.used -= 8;
+            self.bytes.push((self.pending >> self.used) as u8);
         }
+        self.pending &= (1_u64 << self.used) - 1;
     }
 
     fn write_spectrum(&mut self, bins: &[f64], widths: &[u8]) {

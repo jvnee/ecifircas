@@ -4,7 +4,7 @@ using System.Text;
 using Microsoft.Win32;
 
 internal sealed class DesktopPreferences {
-    const string Path=@"Software\serein\Desktop";
+    const string Path=@"Software\ecifircas\Desktop";
     internal bool AutoOutput, Hotkeys, StartInTray;
     internal string FallbackOutput;
     internal int[] Keys={83,80,78,81};

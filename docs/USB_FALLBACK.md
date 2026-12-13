@@ -20,10 +20,10 @@ Run the build from the repository root with Rust and .NET Framework 4.8 installe
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File app/build.ps1
-& .\target\serein\serein.exe
+& .\target\ecifircas\ecifircas.exe
 ```
 
-Keep the files in `target/serein` together. Select an adapter and a headset. On first use, Windows approval installs the playback files under Program Files. Setup leaves the Bluetooth driver alone. Use **Pair and play** to create or repair an ecifircas pairing. It replaces the saved key after the new pairing succeeds. Use **Start playback** if the headset is already paired with ecifircas.
+Keep the files in `target/ecifircas` together. Select an adapter and a headset. On first use, Windows approval installs the playback files under Program Files. Setup leaves the Bluetooth driver alone. Use **Pair and play** to create or repair an ecifircas pairing. It replaces the saved key after the new pairing succeeds. Use **Start playback** if the headset is already paired with ecifircas.
 
 ecifircas captures the default Windows playback output and follows its volume and mute controls. The stream panel reports the codec, sample rate, channel mode, PCM bit depth and a three-second average of encoded audio sent to the controller. It shows controller link quality during playback. The battery icon displays the percentage Windows last reported, when available.
 
@@ -35,7 +35,7 @@ With a saved ecifircas pairing and a Barrot USB adapter, **Driver options → St
 
 LDAC runs at 48 kHz stereo. Choose 330, 660 or 990 kbps and 16-, 24- or 32-bit input precision. Both settings can change during playback. If you turn on **Auto bitrate**, the selected bitrate becomes the ceiling. ecifircas steps down when the signal stays weak or packets back up, then steps back up as the link clears. Windows controls the format of the source mix.
 
-**Auto (prefer LDAC)** checks the headset's codec capabilities at 48 kHz stereo and prefers LDAC, then aptX HD, aptX, and SBC. You can also select a codec explicitly. aptX, aptX HD, SBC, and SBC XQ are experimental. aptX HD uses 24-bit PCM input. aptX, SBC, and SBC XQ use 16-bit input. XQ requires a headset that advertises the required mode and bitpool. Install Zig or set `OPENLDAC_ZIG` before building to include the optional encoders. Their sources and licenses are in [`vendor/aptx`](../vendor/aptx) and [`vendor/sbc`](../vendor/sbc).
+**Auto (prefer LDAC)** checks the headset's codec capabilities at 48 kHz stereo and prefers LDAC, then aptX HD, aptX, and SBC. You can also select a codec explicitly. aptX, aptX HD, SBC, and SBC XQ are experimental. aptX HD uses 24-bit PCM input. aptX, SBC, and SBC XQ use 16-bit input. XQ requires a headset that advertises the required mode and bitpool. Install Zig or set `ECIFIRCAS_ZIG` before building to include the optional encoders. Their sources and licenses are in [`vendor/aptx`](../vendor/aptx) and [`vendor/sbc`](../vendor/sbc).
 
 ecifircas starts in Windows Bluetooth mode unless you saved a different adapter with the connection prompt. Select a compatible adapter to use ecifircas playback. ecifircas temporarily takes over that adapter through WinUSB. **Disconnect** ends playback and restores Windows Bluetooth. If recovery is pending, use **Driver options → Restore Windows Bluetooth**. Reconnect an unplugged adapter in its original USB port first. For a Barrot USB adapter with ID 33FA:0010 and no recovery record, ecifircas can use the original Barrot driver if it is still installed. Pairing in ecifircas can replace a Windows pairing on the same radio. If Windows sees the headphones after a restore and still cannot connect, remove just those headphones in Windows Bluetooth settings and pair them again in Windows.
 

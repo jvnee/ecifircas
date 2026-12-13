@@ -13,7 +13,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public static class OpenLdacSourceRecordTest {
+public static class EcifircasSourceRecordTest {
     delegate bool AttributeCallback(uint id, IntPtr value, uint length, IntPtr context);
     [DllImport("bthprops.cpl", SetLastError=true)]
     static extern bool BluetoothSdpEnumAttributes(byte[] stream, uint length, AttributeCallback callback, IntPtr context);
@@ -34,7 +34,7 @@ public static class OpenLdacSourceRecordTest {
 }
 '@
 
-$attributes = [OpenLdacSourceRecordTest]::Read($record)
+$attributes = [EcifircasSourceRecordTest]::Read($record)
 # These are the assigned A2DP Source UUID and AVDTP protocol descriptors,
 # including the signalling PSM and the supported protocol/profile version.
 $expected = @{

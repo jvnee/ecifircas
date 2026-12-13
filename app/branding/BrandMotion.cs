@@ -28,8 +28,8 @@ internal sealed class BrandMotion : IDisposable {
         this.window = window;
         signal = window.FindName("BrandSignal") as Image;
         glass = window.FindName("BrandGlass") as Image;
-        window.SourceInitialized += MatchCaption;
-        window.Closed += Closed;
+        window.SourceInitialized += MatchCaption; window.IsVisibleChanged+=VisibilityChanged;window.StateChanged+=VisibilityChanged;DesktopTheme.MotionChanged+=UpdateMotion;
+        window.Closed += Closed; DesktopTheme.Changed += ThemeChanged;
         SystemParameters.StaticPropertyChanged += PreferencesChanged;
         timer = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher) {
             Interval = TimeSpan.FromMilliseconds(33)
@@ -38,7 +38,7 @@ internal sealed class BrandMotion : IDisposable {
         UpdateMotion();
     }
 
-    void PreferencesChanged(object sender, PropertyChangedEventArgs args) {
+    void VisibilityChanged(object sender,EventArgs args){UpdateMotion();} void VisibilityChanged(object sender,DependencyPropertyChangedEventArgs args){UpdateMotion();} void PreferencesChanged(object sender, PropertyChangedEventArgs args) {
         if (args.PropertyName == "ClientAreaAnimation" || args.PropertyName == "HighContrast") {
             window.Dispatcher.BeginInvoke(new Action(UpdateMotion));
         }
@@ -48,12 +48,12 @@ internal sealed class BrandMotion : IDisposable {
         if (disposed) return;
         timer.Stop();
         Paint(0, true);
-        if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) timer.Start();
+        if (DesktopMotion.Enabled && window.IsVisible && window.WindowState!=WindowState.Minimized) timer.Start();
     }
 
     void Tick(object sender, EventArgs args) {
         int frame = (int)(clock.Elapsed.TotalSeconds / 4.8 * FrameCount) % FrameCount;
-        bool updateIcon = clock.ElapsedMilliseconds - lastIcon >= 200;
+        bool updateIcon = false;
         Paint(frame, updateIcon);
         if (updateIcon) lastIcon = clock.ElapsedMilliseconds;
     }
@@ -69,7 +69,7 @@ internal sealed class BrandMotion : IDisposable {
                 glass.Source = layers[frame];
             }
         }
-        if (updateIcon) {
+        if (updateIcon && window.Icon==null) {
             if (icons[frame] == null) icons[frame] = BrandVisuals.Icon(signals[frame], 32);
             window.Icon = icons[frame];
         }
@@ -88,7 +88,7 @@ internal sealed class BrandMotion : IDisposable {
         DwmSetWindowAttribute(handle, 36, ref foreground, sizeof(int));
     }
 
-    void Closed(object sender, EventArgs args) { Dispose(); }
+    void ThemeChanged(){Array.Clear(signals,0,signals.Length);Array.Clear(icons,0,icons.Length);lastFrame=-1;Paint(0,true);} void Closed(object sender, EventArgs args) { Dispose(); }
 
     public void Dispose() {
         if (disposed) return;
@@ -96,8 +96,8 @@ internal sealed class BrandMotion : IDisposable {
         timer.Stop();
         timer.Tick -= Tick;
         SystemParameters.StaticPropertyChanged -= PreferencesChanged;
-        window.SourceInitialized -= MatchCaption;
-        window.Closed -= Closed;
+        window.SourceInitialized -= MatchCaption;window.IsVisibleChanged-=VisibilityChanged;window.StateChanged-=VisibilityChanged;DesktopTheme.MotionChanged-=UpdateMotion;
+        window.Closed -= Closed; DesktopTheme.Changed -= ThemeChanged;
     }
 
     [DllImport("dwmapi.dll")]
@@ -108,7 +108,7 @@ internal static class BrandVisuals {
     internal static DrawingImage Signal(double phase) {
         var drawing = new DrawingGroup();
         using (DrawingContext context = drawing.Open()) {
-            var ink = new SolidColorBrush(Color.FromRgb(235, 235, 242));
+            var ink = new SolidColorBrush(DesktopTheme.TextColor);
             double[] envelope = { .32, .58, .82, 1, .82, .58, .32 };
             for (int bar = 0; bar < envelope.Length; bar++) {
                 double height = Math.Max(7, (34 + 10 * Math.Sin(phase + bar * .62)) * envelope[bar]);

@@ -43,13 +43,13 @@ internal sealed class OutputSwitching {
             return;
         }
         if(manualHold) { wasReady=true;Status="Keeping your manually selected output until the headphones disconnect.";return; }
-        if(owned!=null) { Status="Using the serein audio output.";return; }
+        if(owned!=null) { Status="Using the ecifircas audio output.";return; }
         if(wasReady)return;
         if(String.IsNullOrEmpty(nativeId) || String.IsNullOrEmpty(fallbackId) || nativeId==fallbackId) {
             Status="Choose a different fallback output first.";return;
         }
         if(current.Is(nativeId) || audio.TrySetDefaults(current,new AudioDefaults(nativeId,nativeId))) {
-            owned=nativeId;wasReady=true;Status="Using the serein audio output.";
+            owned=nativeId;wasReady=true;Status="Using the ecifircas audio output.";
         } else if(!audio.ReadDefaults().Matches(current)) {
             manualHold=true;wasReady=true;
             Status="Keeping your manually selected output until the headphones disconnect.";
@@ -60,6 +60,7 @@ internal sealed class OutputSwitching {
 // Per-user Core Audio operations. Never changes per-app routes, communications
 // output, device volume, driver settings, or microphone selection.
 internal sealed class WindowsAudioOutputs : IAudioOutputAccess {
+    internal string LastError {get;private set;}
     static readonly Guid EnumeratorClass=new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
     static readonly Guid PolicyClass=new Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9");
     static readonly PropertyKey FriendlyName=new PropertyKey(new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),14);
@@ -90,6 +91,7 @@ internal sealed class WindowsAudioOutputs : IAudioOutputAccess {
         }finally{Release(enumerator);}
     }
     public bool TrySetDefaults(AudioDefaults expected, AudioDefaults desired) {
+        LastError=null;
         if(expected==null || desired==null || !ValidId(desired.Console) || !ValidId(desired.Multimedia))return false;
         var available=List();bool console=false,multimedia=false;
         foreach(var output in available){console|=output.Id==desired.Console;multimedia|=output.Id==desired.Multimedia;}
@@ -99,11 +101,20 @@ internal sealed class WindowsAudioOutputs : IAudioOutputAccess {
             policy=(IPolicyConfig)Activator.CreateInstance(Type.GetTypeFromCLSID(PolicyClass));
             Marshal.ThrowExceptionForHR(policy.SetDefaultEndpoint(desired.Console,0));changedConsole=true;
             // Do not overwrite a multimedia selection made since the first call.
-            if(ReadDefaults().Multimedia!=expected.Multimedia)throw new InvalidOperationException("Audio output changed.");
-            Marshal.ThrowExceptionForHR(policy.SetDefaultEndpoint(desired.Multimedia,1));return true;
-        }catch(COMException){return Rollback(policy,changedConsole,expected,desired);}
-        catch(InvalidOperationException){return Rollback(policy,changedConsole,expected,desired);}
+            // Windows may link the two roles and apply our desired multimedia
+            // output when the console role changes. That is already success.
+            if(NeedsMultimediaChange(expected,desired,ReadDefaults()))
+                Marshal.ThrowExceptionForHR(policy.SetDefaultEndpoint(desired.Multimedia,1));
+            return ReadDefaults().Matches(desired);
+        }catch(COMException error){LastError="Windows output selection failed (0x"+error.ErrorCode.ToString("x8")+").";return Rollback(policy,changedConsole,expected,desired);}
+        catch(InvalidOperationException error){LastError=error.Message;return Rollback(policy,changedConsole,expected,desired);}
         finally{Release(policy);}
+    }
+    internal static bool NeedsMultimediaChange(AudioDefaults expected,AudioDefaults desired,AudioDefaults afterConsole){
+        if(afterConsole.Console!=desired.Console)throw new InvalidOperationException("Audio output changed.");
+        if(afterConsole.Multimedia==desired.Multimedia)return false;
+        if(afterConsole.Multimedia!=expected.Multimedia)throw new InvalidOperationException("Audio output changed.");
+        return true;
     }
     bool Rollback(IPolicyConfig policy,bool changed,AudioDefaults previous,AudioDefaults attempted) {
         try {if(changed && ValidId(previous.Console) && ReadDefaults().Console==attempted.Console)policy.SetDefaultEndpoint(previous.Console,0);}catch(COMException){}
@@ -134,7 +145,7 @@ internal sealed class WindowsAudioOutputs : IAudioOutputAccess {
         [PreserveSig]int RegisterEndpointNotificationCallback(IntPtr client);
         [PreserveSig]int UnregisterEndpointNotificationCallback(IntPtr client);
     }
-    [ComImport,Guid("0BD7A1BE-7A1A-44DB-8397-C0A0E3360B47"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface IMMDeviceCollection {
+    [ComImport,Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface IMMDeviceCollection {
         [PreserveSig]int GetCount(out uint count);[PreserveSig]int Item(uint index,out IMMDevice device);
     }
     [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface IMMDevice {

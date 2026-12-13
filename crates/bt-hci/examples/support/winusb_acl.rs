@@ -16,7 +16,7 @@ use bt_hci::link::{MEDIA_PACKET_TYPES, ReadRssi};
 use bt_hci::pairing::{Action, LinkKey, Pairing};
 use bt_hci::{BufferSize, EventError, UsbEvents};
 use bt_l2cap::{Channel, Frame};
-use ldac_core::{Channels, Rate, encode::Quality};
+use ldac_core::{Channels, encode::Quality};
 use windows_sys::Win32::Devices::Usb::{UsbdPipeTypeBulk, WinUsb_ReadPipe, WinUsb_WritePipe};
 use windows_sys::Win32::Foundation::ERROR_SEM_TIMEOUT;
 use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler};
@@ -28,7 +28,20 @@ mod live_audio;
 
 #[path = "avdtp_session.rs"]
 mod avdtp_session;
-use avdtp_session::{Signalling, Wire, candidates, highest_quality, media_payload_limit};
+#[path = "media_controls.rs"]
+mod media_controls;
+#[path = "sony_transport.rs"]
+mod sony_transport;
+use avdtp_session::{
+    Signalling, Wire, candidates_with_depth, highest_quality, media_payload_limit,
+};
+
+struct LoopbackEncoding<'a> {
+    quality: Quality,
+    bitrate_file: Option<&'a std::path::Path>,
+    codec: Option<FixedCodec>,
+    format: (u32, bool),
+}
 
 impl Wire for Session<'_> {
     fn send(&mut self, frame: &[u8]) -> Result<(), String> {
@@ -42,6 +55,7 @@ impl Wire for Session<'_> {
 const POLL_MS: u32 = 100;
 const AUTH_ACL_POLL_MS: u32 = 5;
 const MEDIA_POLL_MS: u32 = 2;
+const MEDIA_ACL_POLL_MS: u32 = 2;
 
 pub use avdtp_session::CodecChoice;
 
@@ -74,9 +88,14 @@ impl Playback<'_> {
         }
     }
     fn rate(self) -> u32 {
+        self.format().0
+    }
+    fn format(self) -> (u32, bool) {
         match self {
-            Self::Clip(clip) => clip.rate().hertz(),
-            Self::Loopback { .. } => 48_000,
+            Self::Clip(clip) => (clip.rate().hertz(), false),
+            Self::Loopback { bitrate_file, .. } => bitrate_file
+                .and_then(live_audio::read_format)
+                .unwrap_or((48_000, false)),
         }
     }
 }
@@ -92,10 +111,23 @@ impl Session<'_> {
     }
 
     pub(super) fn discover(&mut self, playback: Option<Playback<'_>>) -> Result<(), String> {
+        // Keep the negotiated Bluetooth format and the encoder input tied to one
+        // settings snapshot. The UI can change the file while discovery is in flight.
+        let playback_format = playback.map(Playback::format);
+        if let Some(Playback::Loopback {
+            bitrate_file: Some(file),
+            ..
+        }) = playback
+        {
+            if file.with_file_name("sony-probe-first").is_file() {
+                self.probe_sony_before_audio()?;
+            }
+        }
         let mut channel = self.open_channel(0x40, 1, None)?;
         let mut source = Source::new(1).map_err(description("Initialize AVDTP source"))?;
         if let Some(playback) = playback {
             let capability = match playback.codec() {
+                CodecChoice::Aac => Some(vec![0, 2, 0xc0, 0, 0x84, 3, 0xe8, 0]),
                 CodecChoice::Opus => Some(FixedCodec::Opus(OpusVariant::Android).capability()),
                 CodecChoice::OpusPipeWire => {
                     Some(FixedCodec::Opus(OpusVariant::PipeWire).capability())
@@ -132,10 +164,10 @@ impl Session<'_> {
         let bundle = std::env::current_exe().ok();
         let has_sbc = bundle
             .as_ref()
-            .is_some_and(|path| path.with_file_name("openldac-sbc.dll").is_file());
+            .is_some_and(|path| path.with_file_name("ecifircas-sbc.dll").is_file());
         let has_aptx = bundle
             .as_ref()
-            .is_some_and(|path| path.with_file_name("openldac-aptx.dll").is_file());
+            .is_some_and(|path| path.with_file_name("ecifircas-aptx.dll").is_file());
         let mut compatible = Vec::new();
         for sink in sinks {
             let request = source
@@ -147,6 +179,16 @@ impl Session<'_> {
                 Err(bt_avdtp::Error::Rejected(_)) => continue,
                 Err(error) => return Err(description("Parse AVDTP capabilities")(error)),
             };
+            for capability in &caps {
+                if capability.category == 7 // Media Codec service category.
+                    && matches!(capability.bytes, [0, 2, ..])
+                {
+                    println!(
+                        "ECIFIRCAS_AAC_CAPABILITY sink={sink} bytes={:02x?}",
+                        capability.bytes
+                    );
+                }
+            }
             let ldac_rates: Vec<_> = [44_100, 48_000, 88_200, 96_000]
                 .into_iter()
                 .filter(|rate| ldac_stereo(&caps, *rate).is_ok())
@@ -155,13 +197,19 @@ impl Session<'_> {
                 println!("Audio sink {sink} advertises LDAC stereo at {ldac_rates:?} Hz.");
             }
             if let Some(playback) = playback {
-                compatible.extend(candidates(
+                compatible.extend(candidates_with_depth(
                     playback.codec(),
                     sink,
                     &caps,
-                    playback.rate(),
+                    playback_format.map_or_else(|| playback.rate(), |format| format.0),
                     playback.sbc_options(),
                     (has_sbc, has_aptx),
+                    match playback {
+                        Playback::Loopback { bitrate_file, .. } => bitrate_file
+                            .and_then(live_audio::read_depth)
+                            .map(|bits| if bits == 16 { 16 } else { 24 }),
+                        _ => None,
+                    },
                 ));
             }
         }
@@ -169,7 +217,7 @@ impl Session<'_> {
             if compatible.is_empty() {
                 return Err(format!(
                     "No free sink advertised the selected codec at {} Hz.",
-                    playback.rate()
+                    playback_format.map_or_else(|| playback.rate(), |format| format.0)
                 ));
             }
             let prepared =
@@ -179,7 +227,14 @@ impl Session<'_> {
             let Some((media, settings)) = prepared else {
                 return Err("The headset rejected the compatible codec configurations or its media MTU cannot carry them. Try another codec or reconnect the headset.".into());
             };
-            self.play(&mut source, &mut channel, media, playback, settings)?;
+            self.play(
+                &mut source,
+                &mut channel,
+                media,
+                playback,
+                settings,
+                playback_format.unwrap_or_else(|| playback.format()),
+            )?;
         }
         // Disconnecting the ACL link closes all its L2CAP channels.
         Ok(())
@@ -192,6 +247,7 @@ impl Session<'_> {
         mut media: Channel,
         playback: Playback<'_>,
         (mtu, sbc, quality): (u16, Option<FixedCodec>, Quality),
+        format: (u32, bool),
     ) -> Result<(), String> {
         let _stop = if matches!(
             playback,
@@ -216,18 +272,23 @@ impl Session<'_> {
             } => {
                 if diagnostics {
                     println!(
-                        "OPENLDAC_DIAG media peer_mtu={peer_mtu} used_mtu={mtu} requested_acl_packet_mask=0x{MEDIA_PACKET_TYPES:04x} actual_packet_types=unavailable retransmissions=unavailable"
+                        "ECIFIRCAS_DIAG media peer_mtu={peer_mtu} used_mtu={mtu} requested_acl_packet_mask=0x{MEDIA_PACKET_TYPES:04x} actual_packet_types=unavailable retransmissions=unavailable"
                     );
                 }
                 let result = (|| {
                     self.usb.set_timeout(self.interrupt.id, MEDIA_POLL_MS)?;
-                    self.usb.set_timeout(self.bulk_in, MEDIA_POLL_MS)?;
+                    self.usb.set_timeout(self.bulk_in, MEDIA_ACL_POLL_MS)?;
                     self.play_loopback(
                         source,
                         control,
                         &mut media,
                         mtu,
-                        (quality, bitrate_file, sbc),
+                        LoopbackEncoding {
+                            quality,
+                            bitrate_file,
+                            codec: sbc,
+                            format,
+                        },
                         (limit, stop_file, diagnostics),
                     )
                 })();
@@ -289,13 +350,19 @@ impl Session<'_> {
         control: &mut Channel,
         media: &mut Channel,
         mtu: u16,
-        (quality, bitrate_file, sbc): (Quality, Option<&std::path::Path>, Option<FixedCodec>),
+        encoding: LoopbackEncoding<'_>,
         stop: (Option<Duration>, Option<&std::path::Path>, bool),
     ) -> Result<(), String> {
+        let LoopbackEncoding {
+            quality,
+            bitrate_file,
+            codec: sbc,
+            format,
+        } = encoding;
         let payload_limit = media_payload_limit(sbc, mtu);
         if let Some(FixedCodec::Sbc(config)) = sbc {
             println!(
-                "OPENLDAC_SBC {} {} {} {} {} {} {}",
+                "ECIFIRCAS_SBC {} {} {} {} {} {} {}",
                 config.minimum_bitpool(),
                 config.maximum_bitpool(),
                 config.advertised_maximum(),
@@ -310,11 +377,26 @@ impl Session<'_> {
             );
         }
         let radio_limit = AtomicU32::new(990);
+        let media_mtu = AtomicU32::new(u32::from(mtu));
+        self.sony_path = bitrate_file.map(|file| file.with_file_name("noise-control"));
+        self.sony_next = Instant::now();
+        // A slow AVDTP Start must not fill and age the live capture queue.
+        // Capture begins only once the receiver has accepted the stream.
+        self.start_stream(source, control, media)?;
         std::thread::scope(|scope| {
             let (sender, receiver) = mpsc::sync_channel(10);
             let limit = &radio_limit;
+            let confirmed_mtu = &media_mtu;
             let worker = scope.spawn(move || {
-                live_audio::produce((quality, sbc), payload_limit, bitrate_file, limit, sender)
+                live_audio::produce(
+                    (quality, sbc),
+                    payload_limit,
+                    bitrate_file,
+                    limit,
+                    confirmed_mtu,
+                    format,
+                    sender,
+                )
             });
             let (request, requests) = mpsc::sync_channel(1);
             let (submission, submissions) = mpsc::channel();
@@ -340,9 +422,15 @@ impl Session<'_> {
             };
             let result = (|| {
                 let packets = live_audio::EncodedQueue::prime(receiver)?;
-                self.start_stream(source, control, media)?;
-                println!("Streaming 48 kHz Windows audio. Press Ctrl+C to stop.");
-                self.transmit_loopback((source, control), media, (mtu, sbc), stop, packets, &radio)
+                println!("Streaming Windows audio. Press Ctrl+C to stop.");
+                self.transmit_loopback(
+                    (source, control),
+                    media,
+                    (mtu, sbc, confirmed_mtu),
+                    stop,
+                    packets,
+                    &radio,
+                )
             })();
             drop(radio);
             let radio_result = radio_worker
@@ -359,7 +447,7 @@ impl Session<'_> {
         &mut self,
         (source, control): (&mut Source, &mut Channel),
         media: &mut Channel,
-        (mtu, sbc): (u16, Option<FixedCodec>),
+        (initial_mtu, sbc, confirmed_mtu): (u16, Option<FixedCodec>, &AtomicU32),
         (limit, stop_file, _): (Option<Duration>, Option<&std::path::Path>, bool),
         mut packets: live_audio::EncodedQueue,
         radio: &RadioControl<'_>,
@@ -375,7 +463,7 @@ impl Session<'_> {
         let mut origin = started;
         let mut resyncs = 0;
         let mut max_usb = Duration::ZERO;
-        let payload_limit = media_payload_limit(sbc, mtu);
+        let payload_limit = media_payload_limit(sbc, initial_mtu);
         let maximum_kbps = sbc.map_or_else(
             || highest_quality(payload_limit).map_or(0, |quality| quality.frame_bytes() * 3),
             FixedCodec::bitrate_kbps,
@@ -384,6 +472,7 @@ impl Session<'_> {
         let mut next_radio_check = started;
         let mut windows = [(1, started, 0_usize), (10, started, 0_usize)];
         let mut paused = false;
+        let mut pacer = audio_io::pacing::Pacer::default();
         let result = (|| {
             while !STOP_PLAYBACK.load(Ordering::Relaxed) {
                 if stop_file.is_some_and(std::path::Path::exists) {
@@ -393,16 +482,23 @@ impl Session<'_> {
                 if limit.is_some_and(|limit| now.saturating_duration_since(started) >= limit) {
                     break;
                 }
-                let batch = packets.next()?;
+                let Some(batch) = packets.next()? else {
+                    self.check_events()?;
+                    if let Some(packet) = self.read_acl_frame()? {
+                        Signalling(self).route(source, control, Some(media), &packet)?;
+                    }
+                    self.poll_sony_controls()?;
+                    continue;
+                };
                 let sbc = batch.codec;
                 let now = Instant::now();
-                let offset = live_audio::sample_offset(batch.first_sample);
+                let offset = live_audio::sample_offset(batch.first_sample, batch.rate);
                 let delay = now.saturating_duration_since(origin + offset);
                 if delay >= Duration::from_millis(32) {
                     origin += delay;
                     resyncs += 1;
                 }
-                std::thread::sleep((origin + offset).saturating_duration_since(now));
+                pacer.sleep((origin + offset).saturating_duration_since(now));
                 let usb_at = Instant::now();
                 if sent % 4 == 0 || source.stage() != bt_avdtp::Stage::Streaming {
                     self.check_events()?;
@@ -410,9 +506,25 @@ impl Session<'_> {
                         Signalling(self).route(source, control, Some(media), &packet)?;
                     }
                 }
+                Signalling(self).wait_channels(source, control, Some(media))?;
+                let remote_mtu = media.remote_mtu().ok_or("Missing confirmed media MTU")?;
+                let mtu = if matches!(sbc, Some(FixedCodec::Aac { .. })) {
+                    remote_mtu.min(1024)
+                } else {
+                    initial_mtu.min(remote_mtu)
+                };
+                let previous = confirmed_mtu.swap(u32::from(mtu), Ordering::Relaxed);
+                if previous != u32::from(mtu) {
+                    println!("ECIFIRCAS_MEDIA_MTU previous={previous} confirmed={mtu}");
+                }
+                if matches!(sbc, Some(FixedCodec::Aac { .. }))
+                    && batch.bytes.len() + 12 > usize::from(mtu)
+                {
+                    return Err("Receiver reduced its media MTU below queued audio. Reconnect playback to use the new limit.".into());
+                }
                 if source.stage() != bt_avdtp::Stage::Streaming {
                     if !paused {
-                        println!("OPENLDAC_PAUSED");
+                        println!("ECIFIRCAS_PAUSED");
                     }
                     paused = true;
                     measured_kbps = None;
@@ -423,22 +535,28 @@ impl Session<'_> {
                         *since = measure_at;
                         *bytes = 0;
                     }
+                    self.poll_sony_controls()?;
                     continue;
                 }
                 paused = false;
                 rtp.set_timestamp(batch.first_sample as u32);
-                let payload = match sbc {
-                    Some(codec) => rtp.fixed_packet(codec, &batch.bytes, batch.samples as u32, mtu),
-                    None => rtp.ldac_transport_packet(
-                        &batch.bytes,
-                        Rate::Hz48000,
-                        Channels::Stereo,
-                        mtu,
-                    ),
+                {
+                    let payload = match sbc {
+                        Some(codec) => {
+                            rtp.fixed_packet(codec, &batch.bytes, batch.samples as u32, mtu)
+                        }
+                        None => rtp.ldac_transport_packet(
+                            &batch.bytes,
+                            ldac_core::Rate::from_hertz(batch.rate)
+                                .ok_or("Invalid LDAC packet clock")?,
+                            Channels::Stereo,
+                            mtu,
+                        ),
+                    }
+                    .map_err(description("Packetize Windows audio"))?;
+                    self.send_media(media, &payload)?;
                 }
-                .map_err(description("Packetize Windows audio"))?;
-
-                self.send_media(media, &payload)?;
+                self.poll_sony_controls()?;
                 let now = Instant::now();
                 if now >= next_radio_check {
                     next_radio_check = now + Duration::from_secs(1);
@@ -447,15 +565,14 @@ impl Session<'_> {
                 let format = (batch.quality, batch.depth, sbc);
                 let settings_changed = active_format != Some(format);
                 if radio.diagnostics {
-                    let nominal =
-                        sbc.map_or(batch.quality.frame_bytes() * 3, FixedCodec::bitrate_kbps);
+                    let nominal = batch.target_kbps();
                     for (seconds, since, bytes) in &mut windows {
                         *bytes += batch.bytes.len();
                         let elapsed = now.duration_since(*since).as_secs_f64();
                         if elapsed >= f64::from(*seconds) {
                             let send_rate = *bytes as f64 * 0.008 / elapsed;
                             println!(
-                                "OPENLDAC_DIAG rate window_s={seconds} nominal_kbps={nominal} sent_kbps={send_rate:.1} frames_per_packet={} acl_credits={} acl_completed={} flush_events={}",
+                                "ECIFIRCAS_DIAG rate window_s={seconds} nominal_kbps={nominal} sent_kbps={send_rate:.1} frames_per_packet={} acl_credits={} acl_completed={} flush_events={}",
                                 batch.samples
                                     / sbc.map_or(128, |codec| codec.samples_per_frame() as u64),
                                 self.credits.available(),
@@ -476,7 +593,7 @@ impl Session<'_> {
                 }
                 active_format = Some(format);
                 let interval = now.duration_since(measure_at).as_secs_f64();
-                let measured = interval >= 3.0;
+                let measured = interval >= 1.0;
                 if measured {
                     measured_kbps = Some((measured_bytes as f64 * 0.008 / interval).round() as u32);
                     measure_at = now;
@@ -484,16 +601,17 @@ impl Session<'_> {
                 }
                 if settings_changed || measured {
                     let codec = sbc.map_or("LDAC", FixedCodec::name);
-                    let preset =
-                        sbc.map_or(batch.quality.frame_bytes() * 3, FixedCodec::bitrate_kbps);
+                    let preset = batch.target_kbps();
                     let depth = batch.depth.map_or(0, audio_io::PcmDepth::bits);
                     if let Some(kbps) = measured_kbps {
                         println!(
-                            "OPENLDAC_STREAM {codec} 48000 Stereo {preset} {maximum_kbps} {depth} {kbps}"
+                            "ECIFIRCAS_STREAM {codec} {} Stereo {preset} {maximum_kbps} {depth} {kbps}",
+                            batch.rate
                         );
                     } else {
                         println!(
-                            "OPENLDAC_STREAM {codec} 48000 Stereo {preset} {maximum_kbps} {depth}"
+                            "ECIFIRCAS_STREAM {codec} {} Stereo {preset} {maximum_kbps} {depth}",
+                            batch.rate
                         );
                     }
                 }
@@ -510,10 +628,11 @@ impl Session<'_> {
     }
 
     fn send_media(&mut self, media: &Channel, payload: &[u8]) -> Result<(), String> {
-        self.send(
+        self.send_with_controls(
             &media
                 .send(payload)
                 .map_err(description("Build AVDTP media frame"))?,
+            true,
         )
     }
 }
@@ -524,6 +643,7 @@ fn media_settings(
     mtu: u16,
 ) -> Option<(u16, Option<FixedCodec>, Quality)> {
     if let Playback::Clip(clip) = playback {
+        let mtu = mtu.min(675);
         let _packets = clip.packets(mtu).ok()?;
         return Some((mtu, codec, Quality::Kbps990));
     }
@@ -625,12 +745,12 @@ impl LinkMonitor {
                     "clear_windows"
                 };
                 println!(
-                    "OPENLDAC_DIAG abr previous_kbps={previous_ceiling} limit_kbps={limit} reason={reason} credit_wait_ms={}",
+                    "ECIFIRCAS_DIAG abr previous_kbps={previous_ceiling} limit_kbps={limit} reason={reason} credit_wait_ms={}",
                     credit_wait.as_millis()
                 );
             }
         }
-        println!("OPENLDAC_LINK {state}");
+        println!("ECIFIRCAS_LINK {state}");
     }
 }
 
@@ -680,6 +800,13 @@ fn description<E: std::fmt::Debug>(operation: &str) -> impl Fn(E) -> String + '_
 }
 
 pub(super) struct Session<'a> {
+    media_controls: Option<media_controls::Controls>,
+    media_next_send: Instant,
+    sony_controls: Option<sony_transport::Controls>,
+    sony_path: Option<std::path::PathBuf>,
+    sony_clock: Instant,
+    sony_next: Instant,
+    sony_next_send: Instant,
     usb: &'a Interface,
     interrupt: &'a EventPipe,
     events: &'a mut UsbEvents,
@@ -721,6 +848,13 @@ impl<'a> Session<'a> {
         usb.set_timeout(bulk_in.PipeId, POLL_MS)?;
         usb.set_timeout(bulk_out.PipeId, TIMEOUT_MS)?;
         let session = Self {
+            media_controls: None,
+            media_next_send: Instant::now(),
+            sony_controls: None,
+            sony_path: None,
+            sony_clock: Instant::now(),
+            sony_next: Instant::now(),
+            sony_next_send: Instant::now(),
             usb,
             interrupt,
             events,
@@ -741,6 +875,132 @@ impl<'a> Session<'a> {
         };
         usb.set_timeout(interrupt.id, POLL_MS)?;
         Ok(session)
+    }
+
+    fn poll_sony_controls(&mut self) -> Result<(), String> {
+        let now = Instant::now();
+        let stamp = self.sony_clock.elapsed().as_millis() as u64;
+        // The optional AVRCP channel starts only after audio is streaming.
+        // It has its own bounded queue and never waits ahead of media.
+        if self.media_controls.is_none() {
+            self.media_controls = Some(media_controls::Controls::new(stamp)?);
+        }
+        if let Some(controls) = self.media_controls.as_mut() {
+            controls.poll(stamp);
+        }
+        if self.credits.available() > 1 {
+            self.try_send_media_control()?;
+        }
+        let request = if now >= self.sony_next {
+            self.sony_next = now + Duration::from_millis(250);
+            self.sony_path.as_ref().and_then(|path| {
+                use std::io::Read;
+                let mut text = String::new();
+                std::fs::File::open(path)
+                    .ok()?
+                    .take(65)
+                    .read_to_string(&mut text)
+                    .ok()?;
+                sony_transport::Request::parse(&text)
+            })
+        } else {
+            None
+        };
+        if self.sony_controls.is_none() && request.is_some() {
+            self.sony_controls = Some(sony_transport::Controls::new(stamp)?);
+        }
+        if let Some(controls) = self.sony_controls.as_mut() {
+            if let Err(error) = controls.poll(stamp, request) {
+                println!("Headphone controls unavailable: {error}");
+                controls.disable();
+            }
+            if let Some(frame) = controls.take_outgoing() {
+                // Keep a controller credit for media. Optional controls never
+                // wait for controller credits on the audio thread.
+                let needed = frame.len().div_ceil(usize::from(self.mtu));
+                if usize::from(self.credits.available()) > needed {
+                    println!(
+                        "ECIFIRCAS_SONY_TX cid={} bytes={}",
+                        u16::from_le_bytes([frame[2], frame[3]]),
+                        frame.len()
+                    );
+                    self.send(&frame)?;
+                } else {
+                    controls.put_back(frame);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn probe_sony_before_audio(&mut self) -> Result<(), String> {
+        println!("ECIFIRCAS_SONY_STAGE before-audio-probe");
+        let mut controls =
+            sony_transport::Controls::new(self.sony_clock.elapsed().as_millis() as u64)?;
+        let start = self.sony_clock.elapsed().as_millis() as u64;
+        controls.poll(
+            start,
+            Some(sony_transport::Request {
+                revision: 1,
+                mode: None,
+            }),
+        )?;
+        let mut link = Channel::new(bt_l2cap::AVDTP_PSM, 0x40, 672, 1)
+            .map_err(description("Create probe link responder"))?;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            while let Some(frame) = controls.take_outgoing() {
+                self.send(&frame)?;
+            }
+            if controls.confirmed_once() {
+                println!("ECIFIRCAS_SONY_STAGE before-audio-confirmed");
+                break;
+            }
+            let now = self.sony_clock.elapsed().as_millis() as u64;
+            if let Err(error) = controls.poll(now, None) {
+                println!("Headphone controls before audio: {error}");
+                controls.disable();
+                break;
+            }
+            if Instant::now() >= deadline {
+                println!("Headphone controls before audio timed out.");
+                controls.disable();
+                break;
+            }
+            self.check_events()?;
+            let packet = if let Some(packet) = self.pending_signalling.pop_front() {
+                Some(packet)
+            } else {
+                self.read_acl_frame()?
+            };
+            if let Some(packet) = packet {
+                let frame = bt_l2cap::Frame::parse(&packet)
+                    .map_err(description("Inspect Sony probe response"))?;
+                println!(
+                    "ECIFIRCAS_SONY_PROBE_RX cid={} bytes={}",
+                    frame.cid,
+                    packet.len()
+                );
+                if frame.cid == 1 {
+                    for reply in link
+                        .on_signalling(&packet)
+                        .map_err(description("Answer probe link signalling"))?
+                    {
+                        self.send(&reply)?;
+                    }
+                }
+                if let Err(error) = controls.receive(&packet, now) {
+                    println!("Headphone controls before audio: {error}");
+                    controls.disable();
+                    break;
+                }
+            }
+        }
+        while let Some(frame) = controls.take_outgoing() {
+            self.send(&frame)?;
+        }
+        self.sony_controls = Some(controls);
+        Ok(())
     }
 
     fn read_event(&mut self) -> Result<Option<Vec<u8>>, String> {
@@ -871,22 +1131,36 @@ impl<'a> Session<'a> {
     }
 
     fn send(&mut self, frame: &[u8]) -> Result<(), String> {
+        self.send_with_controls(frame, false)
+    }
+
+    fn send_with_controls(&mut self, frame: &[u8], allow_controls: bool) -> Result<(), String> {
         let deadline = Instant::now() + Duration::from_secs(5);
         for mut packet in
             fragment(self.handle, frame, self.mtu).map_err(description("Fragment ACL packet"))?
         {
-            if self.credits.available() == 0 {
-                let waiting = Instant::now();
-                while self.credits.available() == 0 {
+            let waiting = Instant::now();
+            loop {
+                if self.credits.available() == 0 {
                     if Instant::now() >= deadline {
                         return Err(
                             "Timed out waiting for a controller ACL transmit credit.".into()
                         );
                     }
                     self.check_events()?;
+                    continue;
                 }
-                self.credit_wait += waiting.elapsed();
+                // A busy controller may return only one credit at a time.
+                // Give a bounded control frame a turn between media transfers
+                // instead of requiring an extra credit that never appears.
+                if allow_controls
+                    && (self.try_send_media_control()? || self.try_send_sony_control()?)
+                {
+                    continue;
+                }
+                break;
             }
+            self.credit_wait += waiting.elapsed();
             let mut written = 0;
             // The packet buffer stays live through the synchronous bulk transfer.
             check(
@@ -912,6 +1186,55 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    fn try_send_media_control(&mut self) -> Result<bool, String> {
+        if Instant::now() < self.media_next_send {
+            return Ok(false);
+        }
+        let Some(frame) = self.media_controls.as_mut().and_then(|c| c.take_outgoing()) else {
+            return Ok(false);
+        };
+        if !sony_transport::can_send_with_returned_credit(
+            self.credits.available(),
+            frame.len(),
+            self.mtu,
+        ) {
+            self.media_controls.as_mut().unwrap().put_back(frame);
+            return Ok(false);
+        }
+        self.media_next_send = Instant::now() + Duration::from_millis(20);
+        self.send_with_controls(&frame, false)?;
+        Ok(true)
+    }
+
+    fn try_send_sony_control(&mut self) -> Result<bool, String> {
+        if Instant::now() < self.sony_next_send {
+            return Ok(false);
+        }
+        let Some(frame) = self
+            .sony_controls
+            .as_mut()
+            .and_then(|controls| controls.take_outgoing())
+        else {
+            return Ok(false);
+        };
+        if !sony_transport::can_send_with_returned_credit(
+            self.credits.available(),
+            frame.len(),
+            self.mtu,
+        ) {
+            self.sony_controls.as_mut().unwrap().put_back(frame);
+            return Ok(false);
+        }
+        self.sony_next_send = Instant::now() + Duration::from_millis(20);
+        println!(
+            "ECIFIRCAS_SONY_TX cid={} bytes={}",
+            u16::from_le_bytes([frame[2], frame[3]]),
+            frame.len()
+        );
+        self.send_with_controls(&frame, false)?;
+        Ok(true)
+    }
+
     fn receive(&mut self, deadline: Instant) -> Result<Vec<u8>, String> {
         if let Some(frame) = self.pending_signalling.pop_front() {
             return Ok(frame);
@@ -934,7 +1257,52 @@ impl<'a> Session<'a> {
                 println!("Discarded ACL continuation without an L2CAP start.");
                 Ok(None)
             }
-            other => other.map_err(description("Reassemble L2CAP frame")),
+            other => {
+                let packet = other.map_err(description("Reassemble L2CAP frame"))?;
+                if let Some(packet) = packet.as_ref() {
+                    if let Some(controls) = self.media_controls.as_mut() {
+                        match controls.receive(packet, self.sony_clock.elapsed().as_millis() as u64)
+                        {
+                            Ok(Some(action)) => media_controls::dispatch(action),
+                            Ok(None) => (),
+                            Err(error) => {
+                                println!("USB media controls unavailable: {error}");
+                                controls.disable();
+                            }
+                        }
+                        if bt_l2cap::Frame::parse(packet)
+                            .is_ok_and(|frame| frame.cid == media_controls::CID)
+                        {
+                            return Ok(None);
+                        }
+                    }
+                    if let Some(controls) = self.sony_controls.as_mut() {
+                        if let Ok(frame) = bt_l2cap::Frame::parse(packet) {
+                            if matches!(frame.cid, 1 | 0x44 | 0x45) {
+                                println!(
+                                    "ECIFIRCAS_SONY_RX cid={} bytes={}",
+                                    frame.cid,
+                                    packet.len()
+                                );
+                                if frame.cid == 1 {
+                                    let details = &frame.payload[..frame.payload.len().min(12)];
+                                    println!("ECIFIRCAS_SONY_SIGNAL {details:02x?}");
+                                }
+                            }
+                        }
+                        match controls.receive(packet, self.sony_clock.elapsed().as_millis() as u64)
+                        {
+                            Ok(true) => return Ok(None),
+                            Ok(false) => (),
+                            Err(error) => {
+                                println!("Headphone controls unavailable: {error}");
+                                controls.disable();
+                            }
+                        }
+                    }
+                }
+                Ok(packet)
+            }
         }
     }
 

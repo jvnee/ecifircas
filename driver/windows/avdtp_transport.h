@@ -9,7 +9,7 @@
 #include "callback_route.h"
 #include "open_operation.h"
 
-typedef struct OpenLdacTeardown {
+typedef struct EcifircasTeardown {
     WDFREQUEST Request;
     WDFMEMORY Memory;
     WDFIOTARGET Target;
@@ -21,16 +21,16 @@ typedef struct OpenLdacTeardown {
         struct _BRB_PSM Psm;
         HANDLE_SDP Record;
     } Buffer;
-} OpenLdacTeardown;
+} EcifircasTeardown;
 
-NTSTATUS OpenLdacPrepareTeardown(WDFDEVICE device, OpenLdacTeardown *io, BOOLEAN sdp);
-void OpenLdacInitializeRoutes(void);
+NTSTATUS EcifircasPrepareTeardown(WDFDEVICE device, EcifircasTeardown *io, BOOLEAN sdp);
+void EcifircasInitializeRoutes(void);
 
-enum { OpenLdacMediaMtu = 895 };
+enum { EcifircasMediaMtu = 895 };
 
-typedef struct OpenLdacChannel {
-    OpenLdacRoute Route;
-    OpenLdacTeardown *Teardown;
+typedef struct EcifircasChannel {
+    EcifircasRoute Route;
+    EcifircasTeardown *Teardown;
     WDFWORKITEM DisconnectWork;
     WDFDEVICE Device;
     WDFIOTARGET Target;
@@ -41,53 +41,53 @@ typedef struct OpenLdacChannel {
     USHORT ReceiveMtu;
     volatile LONG Disconnected;
     BOOLEAN Inbound;
-} OpenLdacChannel;
+} EcifircasChannel;
 
-typedef struct OpenLdacListener {
+typedef struct EcifircasListener {
     BTH_PROFILE_DRIVER_INTERFACE Bluetooth;
     L2CAP_SERVER_HANDLE Handle;
     BTH_ADDR Peer;
     USHORT Psm;
-    OpenLdacRoute Route;
-    OpenLdacTeardown *Teardown;
-} OpenLdacListener;
+    EcifircasRoute Route;
+    EcifircasTeardown *Teardown;
+} EcifircasListener;
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacStartListener(WDFDEVICE device, OpenLdacListener *listener,
-    OpenLdacRoutedCallback callback, void *context);
+NTSTATUS EcifircasStartListener(WDFDEVICE device, EcifircasListener *listener,
+    EcifircasRoutedCallback callback, void *context);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacStopListener(WDFDEVICE device, OpenLdacListener *listener);
+NTSTATUS EcifircasStopListener(WDFDEVICE device, EcifircasListener *listener);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacAcceptChannel(WDFDEVICE device, OpenLdacListener *listener, OpenLdacChannel *channel, L2CAP_CHANNEL_HANDLE incoming);
+NTSTATUS EcifircasAcceptChannel(WDFDEVICE device, EcifircasListener *listener, EcifircasChannel *channel, L2CAP_CHANNEL_HANDLE incoming);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacRejectChannel(WDFDEVICE device, OpenLdacListener *listener,
+NTSTATUS EcifircasRejectChannel(WDFDEVICE device, EcifircasListener *listener,
     BTH_ADDR peer, L2CAP_CHANNEL_HANDLE incoming);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacPublishSource(WDFDEVICE device, _Out_ HANDLE_SDP *record);
+NTSTATUS EcifircasPublishSource(WDFDEVICE device, _Out_ HANDLE_SDP *record);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacWithdrawSource(OpenLdacTeardown *io, _Inout_ HANDLE_SDP *record);
+NTSTATUS EcifircasWithdrawSource(EcifircasTeardown *io, _Inout_ HANDLE_SDP *record);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacOpenChannel(WDFDEVICE device, OpenLdacListener *listener, OpenLdacChannel *channel,
+NTSTATUS EcifircasOpenChannel(WDFDEVICE device, EcifircasListener *listener, EcifircasChannel *channel,
                              USHORT mtu, WDFREQUEST parent);
 
-void OpenLdacDetachChannel(OpenLdacChannel *channel);
-void OpenLdacDetachListener(OpenLdacListener *listener);
+void EcifircasDetachChannel(EcifircasChannel *channel);
+void EcifircasDetachListener(EcifircasListener *listener);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacGetLocalAddress(OpenLdacChannel *channel, _Out_ BTH_ADDR *address);
+NTSTATUS EcifircasGetLocalAddress(EcifircasChannel *channel, _Out_ BTH_ADDR *address);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacWritePacket(OpenLdacChannel *channel, _In_reads_bytes_(length) void *packet, ULONG length);
+NTSTATUS EcifircasWritePacket(EcifircasChannel *channel, _In_reads_bytes_(length) void *packet, ULONG length);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacReadPacket(OpenLdacChannel *channel, _Out_writes_bytes_to_(capacity, *received) void *packet,
+NTSTATUS EcifircasReadPacket(EcifircasChannel *channel, _Out_writes_bytes_to_(capacity, *received) void *packet,
                             ULONG capacity, ULONG timeoutMs, _Out_ ULONG *received);
 
 _IRQL_requires_(PASSIVE_LEVEL)
-NTSTATUS OpenLdacCloseChannel(OpenLdacChannel *channel);
+NTSTATUS EcifircasCloseChannel(EcifircasChannel *channel);

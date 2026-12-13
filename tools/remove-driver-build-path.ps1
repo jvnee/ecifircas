@@ -59,7 +59,7 @@ for($offset=$debug;$offset -lt $debug+$debugSize;$offset+=28){
     }
     $old=[Text.Encoding]::UTF8.GetString($bytes,$start+24,$size-24).Split([char]0)[0]
     $name=[IO.Path]::GetFileName($old)
-    if($name -notmatch '^OpenLdac(?:ProfileProbe|Render)\.pdb$'){throw 'Unexpected debug symbol basename.'}
+    if($name -notmatch '^Ecifircas(?:ProfileProbe|Render)\.pdb$'){throw 'Unexpected debug symbol basename.'}
     $replacement=[Text.Encoding]::ASCII.GetBytes($name)
     if($replacement.Length -ge $size-24){continue}
     [Array]::Clear($bytes,$start+24,$size-24)

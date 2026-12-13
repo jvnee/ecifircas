@@ -9,7 +9,7 @@ foreach ($name in 'Session-Open', 'Assert-ProtectedDirectory') {
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 
-$fixture = Join-Path ([IO.Path]::GetTempPath()) ('openldac-test-' + [Guid]::NewGuid().ToString('N'))
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('ecifircas-test-' + [Guid]::NewGuid().ToString('N'))
 $stop = Join-Path $fixture 'stop'
 $sessionOwner = [Diagnostics.Process]::GetCurrentProcess()
 [void]$sessionOwner.Handle

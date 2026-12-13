@@ -12,9 +12,9 @@ int main(int argc, char **argv) {
     if (argc != 2) return 1;
     HMODULE dll = LoadLibraryExA(argv[1], NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!dll) return 2;
-    create_fn create = (create_fn)GetProcAddress(dll, "openldac_sbc_create");
-    destroy_fn destroy = (destroy_fn)GetProcAddress(dll, "openldac_sbc_destroy");
-    encode_fn encode = (encode_fn)GetProcAddress(dll, "openldac_sbc_encode_v2");
+    create_fn create = (create_fn)GetProcAddress(dll, "ecifircas_sbc_create");
+    destroy_fn destroy = (destroy_fn)GetProcAddress(dll, "ecifircas_sbc_destroy");
+    encode_fn encode = (encode_fn)GetProcAddress(dll, "ecifircas_sbc_encode_v2");
     if (!create || !destroy || !encode) return 3;
     unsigned cases = 0;
     for (int mode = 1; mode <= 3; ++mode) for (int blocks = 4; blocks <= 16; blocks += 4)

@@ -13,9 +13,9 @@ int main(int argc, char **argv) {
     if (argc != 2) return 2;
     HMODULE library = LoadLibraryExA(argv[1], NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!library) return 3;
-    create_fn create = (create_fn)GetProcAddress(library, "openldac_opus_create");
-    destroy_fn destroy = (destroy_fn)GetProcAddress(library, "openldac_opus_destroy");
-    encode_fn encode = (encode_fn)GetProcAddress(library, "openldac_opus_encode");
+    create_fn create = (create_fn)GetProcAddress(library, "ecifircas_opus_create");
+    destroy_fn destroy = (destroy_fn)GetProcAddress(library, "ecifircas_opus_destroy");
+    encode_fn encode = (encode_fn)GetProcAddress(library, "ecifircas_opus_encode");
     decoder_create_fn decoder_create = (decoder_create_fn)GetProcAddress(library, "opus_decoder_create");
     destroy_fn decoder_destroy = (destroy_fn)GetProcAddress(library, "opus_decoder_destroy");
     decode_fn decode = (decode_fn)GetProcAddress(library, "opus_decode_float");

@@ -47,6 +47,14 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    /// Fresh installations must also work with headphones that do not offer LDAC.
+    /// A saved selection always takes precedence over this conservative start.
+    pub fn first_connection() -> Self {
+        Self {
+            codec: 1,
+            ..Self::default()
+        }
+    }
     pub const fn is_ldac(self) -> bool {
         self.codec == 0 || self.codec == 6
     }
@@ -73,7 +81,9 @@ impl Settings {
     pub fn encode(self) -> u32 {
         if self.codec > 7
             || self.depth > 3
-            || self.rate > 4
+            || self.rate > 5
+            || (self.rate == 5 && self.codec != 7)
+            || (self.codec == 7 && self.rate == 3)
             || self.comparison > 2
             || self.bitpool == 1
             || self.bitpool > 250
@@ -81,7 +91,7 @@ impl Settings {
             return 0;
         }
         u32::from_le_bytes([
-            7,
+            if self.rate == 5 { 8 } else { 7 },
             self.mode as u8 | ((self.codec & 3) << 2) | ((self.bitpool & 15) << 4),
             self.latency as u8 | (self.depth << 2) | (self.rate << 4) | ((self.codec & 4) << 5),
             u8::from(self.enabled)
@@ -92,7 +102,7 @@ impl Settings {
     }
     pub fn decode(value: u32) -> Option<Self> {
         let [version, packed_mode, packed, flags] = value.to_le_bytes();
-        let (bitpool, sbc_override, enabled) = if (4..=7).contains(&version) {
+        let (bitpool, sbc_override, enabled) = if (4..=8).contains(&version) {
             (
                 (packed_mode >> 4) | (flags & 0xf0),
                 flags & 8 != 0,
@@ -103,7 +113,7 @@ impl Settings {
         };
         let (mode, codec) = if version <= 2 {
             (packed_mode, 0)
-        } else if (3..=7).contains(&version) {
+        } else if (3..=8).contains(&version) {
             (
                 packed_mode & 3,
                 if version >= 4 {
@@ -117,7 +127,7 @@ impl Settings {
         };
         let (latency, depth, rate) = if version == 1 {
             (packed, 0, 0)
-        } else if (2..=7).contains(&version) && (version >= 5 || packed & 0x80 == 0) {
+        } else if (2..=8).contains(&version) && (version >= 5 || packed & 0x80 == 0) {
             (packed & 3, (packed >> 2) & 3, (packed >> 4) & 7)
         } else {
             return None;
@@ -125,9 +135,11 @@ impl Settings {
         if (version == 1 && enabled > 1)
             || enabled > 5
             || depth > 3
-            || rate > 4
+            || rate > 5
+            || (rate == 5 && (version < 8 || codec != 7))
+            || (codec == 7 && rate == 3)
             || codec
-                > if version == 7 {
+                > if version >= 7 {
                     7
                 } else if version == 6 {
                     6
@@ -165,7 +177,14 @@ impl Settings {
         })
     }
     pub fn sample_rate(self) -> Option<u32> {
-        [None, Some(44_100), Some(48_000), Some(88_200), Some(96_000)][usize::from(self.rate)]
+        [
+            None,
+            Some(44_100),
+            Some(48_000),
+            Some(88_200),
+            Some(96_000),
+            Some(192_000),
+        ][usize::from(self.rate)]
     }
     pub fn pcm_depth(self) -> Option<u8> {
         [None, Some(16), Some(24), Some(32)][usize::from(self.depth)]
@@ -431,7 +450,7 @@ pub struct Request {
 impl Request {
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let bytes: &[u8; REQUEST_LEN] = bytes.try_into().ok()?;
-        if &bytes[..4] != b"OLDC" || ![4, 5, 6, 7].contains(&bytes[4]) || bytes[15] != 0 {
+        if &bytes[..4] != b"OLDC" || ![4, 5, 6, 7, 8].contains(&bytes[4]) || bytes[15] != 0 {
             return None;
         }
         let key = u64::from_le_bytes(bytes[16..].try_into().ok()?);
@@ -446,7 +465,7 @@ impl Request {
             1 if key != 0
                 && bytes[6] <= 3
                 && bytes[12]
-                    <= if bytes[4] == 7 {
+                    <= if bytes[4] >= 7 {
                         7
                     } else if bytes[4] == 6 {
                         6
@@ -461,11 +480,16 @@ impl Request {
                 && bytes[7] <= 2
                 && bytes[8] <= 1
                 && bytes[9] <= 3
-                && bytes[10] <= 4
+                && bytes[10]
+                    <= if bytes[4] >= 8 && bytes[12] == 7 {
+                        5
+                    } else {
+                        4
+                    }
                 && bytes[11] <= 2 =>
             {
                 Command::Set(Settings::decode(u32::from_le_bytes([
-                    7,
+                    bytes[4].max(7),
                     bytes[6] | ((bytes[12] & 3) << 2) | ((bytes[13] & 15) << 4),
                     bytes[7] | (bytes[9] << 2) | (bytes[10] << 4) | ((bytes[12] & 4) << 5),
                     bytes[8] | (bytes[11] << 1) | (bytes[14] << 3) | (bytes[13] & 0xf0),
@@ -507,6 +531,7 @@ pub enum Reason {
 }
 
 pub struct Control {
+    pub equalizer: audio_io::equalizer::Shared,
     active: Mutex<(u64, u32)>,
     preferences: AtomicU32,
     quality: AtomicU8,
@@ -519,6 +544,7 @@ impl Default for Control {
     fn default() -> Self {
         Self {
             active: Mutex::new((0, 0)),
+            equalizer: audio_io::equalizer::Shared::default(),
             preferences: AtomicU32::new(Settings::default().encode()),
             quality: AtomicU8::new(1),
             target_quality: AtomicU8::new(1),
@@ -529,6 +555,38 @@ impl Default for Control {
     }
 }
 impl Control {
+    pub fn device_key(&self) -> u64 {
+        self.active.lock().unwrap_or_else(|p| p.into_inner()).0
+    }
+    pub fn equalizer_exchange(&self, bytes: &[u8]) -> [u8; audio_io::equalizer::PACKET_LEN] {
+        self.equalizer_exchange_with(bytes, |_, _| Ok(()))
+    }
+    pub fn equalizer_exchange_with(
+        &self,
+        bytes: &[u8],
+        save: impl FnOnce(u64, audio_io::equalizer::Preset) -> io::Result<()>,
+    ) -> [u8; audio_io::equalizer::PACKET_LEN] {
+        use audio_io::equalizer::Preset;
+        let active = self.active.lock().unwrap_or_else(|p| p.into_inner());
+        let Some((key, update)) = Preset::request(bytes) else {
+            return Preset::default().packet(active.0, 1);
+        };
+        if key != active.0 || key == 0 {
+            return Preset::default().packet(active.0, 2);
+        }
+        if let Some(preset) = update {
+            if save(key, preset).is_err() {
+                return Preset::default().packet(key, 4);
+            }
+            if !self.equalizer.publish(key, preset) {
+                return Preset::default().packet(key, 1);
+            }
+        }
+        match self.equalizer.snapshot() {
+            Some((_, owner, preset)) if owner == key => preset.packet(key, 0),
+            _ => Preset::default().packet(key, 3),
+        }
+    }
     pub fn settings(&self) -> Settings {
         Settings::decode(self.preferences.load(Ordering::Acquire))
             .expect("only validated settings are stored")
@@ -556,6 +614,8 @@ impl Control {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         if key != 0 && active.0 != key {
+            self.equalizer
+                .publish(key, audio_io::equalizer::Preset::default());
             self.preferences.store(load().encode(), Ordering::Release);
             self.target_quality.store(1, Ordering::Release);
             self.quality.store(1, Ordering::Release);
@@ -593,7 +653,8 @@ impl Control {
                         let old = self.settings();
                         let latency_changed = old.latency != settings.latency
                             || old.rate != settings.rate
-                            || old.codec != settings.codec;
+                            || old.codec != settings.codec
+                            || (settings.codec == 7 && old.depth != settings.depth);
                         self.preferences.store(settings.encode(), Ordering::Release);
                         if latency_changed {
                             self.retry.fetch_add(1, Ordering::AcqRel);
@@ -608,7 +669,7 @@ impl Control {
         let settings = self.settings();
         let mut reply = [0; 32];
         reply[..4].copy_from_slice(b"OLDR");
-        reply[4] = 4;
+        reply[4] = if settings.rate == 5 { 8 } else { 4 };
         reply[5] = status;
         reply[6] = settings.mode as u8;
         reply[7] = settings.latency as u8;

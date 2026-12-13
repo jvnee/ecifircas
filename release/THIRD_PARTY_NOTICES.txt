@@ -1,4 +1,4 @@
-Third-party Rust dependencies in serein (Windows x64)
+Third-party Rust dependencies in ecifircas (Windows x64)
 The codec libraries in the USB bundle have separate license files.
 
 proc-macro2 1.0.107 (MIT OR Apache-2.0)
@@ -2989,7 +2989,7 @@ SOFTWARE.
 
 
 libfreeaptx (optional native and USB encoder)
-Source: https://github.com/jvnee/serein/tree/main/vendor/aptx
+Source: https://github.com/jvnee/ecifircas/tree/main/vendor/aptx
 The separate encoder DLL can be rebuilt from the included source. Copyright notices are retained in that source.
 
                   GNU LESSER GENERAL PUBLIC LICENSE
@@ -3498,7 +3498,7 @@ That's all there is to it!
 
 FDK-AAC 2.0.3 (optional native AAC encoder)
 Source: https://github.com/mstorsjo/fdk-aac/tree/v2.0.3
-The complete upstream source archive and serein adapter accompany the binary.
+The complete upstream source archive and ecifircas adapter accompany the binary.
 
 Software License for The Fraunhofer FDK AAC Codec Library for Android
 

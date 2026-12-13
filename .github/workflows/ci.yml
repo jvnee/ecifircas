@@ -39,6 +39,8 @@ jobs:
         shell: powershell
       - run: ./tools/check-branding.ps1
         shell: powershell
+      - run: ./tools/check-telephony-guard.ps1
+        shell: powershell
       - run: ./tools/check-desktop-companion.ps1
         shell: powershell
       - run: ./tools/check-output-switching.ps1

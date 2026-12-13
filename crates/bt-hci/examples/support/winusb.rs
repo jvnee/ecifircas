@@ -13,13 +13,13 @@ use bt_hci::{
     BufferSize, Command, EventError, UsbEvent, UsbEvents, UsbIdentity, parse_command_complete,
 };
 use windows_sys::Win32::Devices::Usb::{
-    PIPE_TRANSFER_TIMEOUT, USB_DEVICE_DESCRIPTOR_TYPE, USB_INTERFACE_DESCRIPTOR,
+    PIPE_TRANSFER_TIMEOUT, USB_DEVICE_DESCRIPTOR_TYPE, USB_INTERFACE_DESCRIPTOR, UsbdPipeTypeBulk,
     UsbdPipeTypeInterrupt, WINUSB_INTERFACE_HANDLE, WINUSB_PIPE_INFORMATION, WINUSB_SETUP_PACKET,
     WinUsb_ControlTransfer, WinUsb_Free, WinUsb_GetDescriptor, WinUsb_Initialize,
     WinUsb_QueryInterfaceSettings, WinUsb_QueryPipe, WinUsb_ReadPipe, WinUsb_SetPipePolicy,
 };
 use windows_sys::Win32::Foundation::{
-    ERROR_DEVICE_NOT_CONNECTED, ERROR_NO_SUCH_DEVICE, ERROR_SEM_TIMEOUT,
+    ERROR_BAD_COMMAND, ERROR_DEVICE_NOT_CONNECTED, ERROR_NO_SUCH_DEVICE, ERROR_SEM_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
 
@@ -52,14 +52,32 @@ fn check(success: i32, operation: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn usb_error(operation: &str, error: io::Error) -> String {
-    if matches!(
+fn adapter_unavailable(error: &io::Error) -> bool {
+    matches!(
         error.raw_os_error().map(|code| code as u32),
-        Some(ERROR_NO_SUCH_DEVICE | ERROR_DEVICE_NOT_CONNECTED)
-    ) {
-        println!("OPENLDAC_ADAPTER_UNAVAILABLE");
+        Some(ERROR_NO_SUCH_DEVICE | ERROR_DEVICE_NOT_CONNECTED | ERROR_BAD_COMMAND)
+    )
+}
+
+fn usb_error(operation: &str, error: io::Error) -> String {
+    if adapter_unavailable(&error) {
+        println!("ECIFIRCAS_ADAPTER_UNAVAILABLE");
     }
     format!("{operation}: {error}")
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use super::*;
+    #[test]
+    fn unplug_errors_request_reopening_without_retrying_permissions_or_normal_timeouts() {
+        for code in [22, 433, 1167] {
+            assert!(adapter_unavailable(&io::Error::from_raw_os_error(code)));
+        }
+        for code in [5, 121] {
+            assert!(!adapter_unavailable(&io::Error::from_raw_os_error(code)));
+        }
+    }
 }
 
 impl Interface {
@@ -72,7 +90,7 @@ impl Interface {
             .open(path)
             .map_err(|error| {
                 if error.kind() == io::ErrorKind::NotFound {
-                    println!("OPENLDAC_ADAPTER_UNAVAILABLE");
+                    println!("ECIFIRCAS_ADAPTER_UNAVAILABLE");
                 }
                 usb_error("Open device interface", error)
             })?;
@@ -145,6 +163,30 @@ impl Interface {
             )?;
             pipes.push(pipe);
         }
+        let endpoints: Vec<_> = pipes
+            .iter()
+            .map(|pipe| bt_hci::usb_profile::Endpoint {
+                kind: if pipe.PipeType == UsbdPipeTypeInterrupt {
+                    bt_hci::usb_profile::Kind::Interrupt
+                } else if pipe.PipeType == UsbdPipeTypeBulk {
+                    bt_hci::usb_profile::Kind::Bulk
+                } else {
+                    bt_hci::usb_profile::Kind::Other
+                },
+                address: pipe.PipeId,
+                packet_size: pipe.MaximumPacketSize,
+            })
+            .collect();
+        bt_hci::usb_profile::validate(
+            descriptor.bInterfaceNumber,
+            descriptor.bAlternateSetting,
+            [
+                descriptor.bInterfaceClass,
+                descriptor.bInterfaceSubClass,
+                descriptor.bInterfaceProtocol,
+            ],
+            &endpoints,
+        )?;
         Ok(pipes)
     }
 
@@ -282,6 +324,25 @@ impl Interface {
         }
         Err(format!("No HCI Command Complete for {command:?}"))
     }
+    fn intel_firmware(
+        &self,
+        pipe: &EventPipe,
+        events: &mut UsbEvents,
+        query: bt_hci::intel::Query,
+    ) -> Result<bt_hci::intel::Firmware, String> {
+        let bytes = self.command(
+            pipe,
+            Command::ReadIntelVersion {
+                tlv: query == bt_hci::intel::Query::Tlv,
+            },
+            events,
+        )?;
+        let firmware=bt_hci::intel::parse(&bytes,query).map_err(|error|format!("Intel firmware qualification failed: {error:?}. Restore Windows Bluetooth before retrying."))?;
+        if !firmware.operational {
+            return Err("Intel is in bootloader mode after USB handoff. Restore Windows Bluetooth; firmware upload is not available in this build.".into());
+        }
+        Ok(firmware)
+    }
 
     fn inquire(&self, pipe: &EventPipe, events: &mut UsbEvents) -> Result<(), String> {
         let mode = self.command(pipe, Command::WriteExtendedInquiryMode, events)?;
@@ -377,7 +438,7 @@ impl Interface {
         let handle = match self.wait_for_event(pipe, events, "Create BR/EDR ACL link", |event| {
             let result = open.response(event);
             if matches!(result, Err(EventError::Status(0x04 | 0x08 | 0x10 | 0x22))) {
-                println!("OPENLDAC_HEADSET_UNAVAILABLE");
+                println!("ECIFIRCAS_HEADSET_UNAVAILABLE");
             }
             result
         }) {
@@ -405,11 +466,13 @@ impl Interface {
                         .authenticate(address, None)?
                         .ok_or("No new Bluetooth link key was reported")?;
                     store.save(&key, replace_existing)?;
-                    println!("OPENLDAC_BOND_SAVED");
-                    println!("Paired and saved the serein bond using Windows DPAPI.");
+                    println!("ECIFIRCAS_BOND_SAVED");
+                    println!("Paired and saved the ecifircas bond using Windows DPAPI.");
                 } else if let Some(key) = saved_key {
                     session.authenticate(address, Some(key))?;
-                    println!("Authenticated and encrypted the Classic link using the serein bond.");
+                    println!(
+                        "Authenticated and encrypted the Classic link using the ecifircas bond."
+                    );
                 }
                 session.discover(playback)
             })();
@@ -456,7 +519,7 @@ impl Interface {
             addr.try_into()
                 .map_err(|_| "Invalid local Bluetooth address length")?,
         );
-        println!("OPENLDAC_CONTROLLER {}", address.to_hex());
+        println!("ECIFIRCAS_CONTROLLER {}", address.to_hex());
         BondStore::new(address, peer)
     }
 
@@ -543,7 +606,7 @@ fn confirm_new_pairing() -> Result<(), String> {
     println!(
         "Pairing can replace the headset's saved bond for this adapter. Windows may need to pair again afterward."
     );
-    print!("Type yes to pair this headset with serein: ");
+    print!("Type yes to pair this headset with ecifircas: ");
     io::stdout().flush().map_err(|error| error.to_string())?;
     let mut answer = String::new();
     input
@@ -571,20 +634,31 @@ pub fn probe(
     }
     let pipe = usb.event_pipe()?;
     let mut events = UsbEvents::new(identity, pipe.packet_size);
-    if identity.vendor == 0x8087 && matches!(identity.product, 0x0026 | 0x0029 | 0x0032 | 0x0033) {
-        // These radios need their operational firmware. The Windows driver normally loads
-        // it before handoff, but some machines reset to a bootloader when the driver changes.
-        let firmware_error = "Intel Bluetooth firmware is not ready after handoff. Use Windows Bluetooth for this adapter.";
+    if let Some(family) = identity
+        .family()
+        .filter(|family| family.realtek_minimum_version().is_some())
+    {
+        let message = "Realtek firmware did not qualify after USB handoff. Stop playback to restore Windows Bluetooth. Firmware upload is not available in this build.";
         let bytes = usb
             .command(&pipe, Command::ReadLocalVersion, &mut events)
-            .map_err(|_| firmware_error.to_owned())?;
+            .map_err(|_| message.to_owned())?;
         let version = parse_command_complete(&bytes)
             .and_then(|reply| reply.local_version())
-            .map_err(|_| firmware_error.to_owned())?;
-        if version.manufacturer != 0x0002 || version.hci_version < 0x09 {
-            return Err(firmware_error.into());
+            .map_err(|_| message.to_owned())?;
+        if !family.retained_patch_candidate(&version) {
+            return Err(message.into());
         }
+        println!(
+            "Realtek {family:?}: retained firmware candidate; experimental USB handoff. Version: {version:x?}"
+        );
     }
+    let intel = identity
+        .intel_query()
+        .map(|query| {
+            usb.intel_firmware(&pipe, &mut events, query)
+                .map(|firmware| (query, firmware))
+        })
+        .transpose()?;
     let mut extended_supported = false;
     let mut acl_limits = None;
     for command in [
@@ -601,9 +675,23 @@ pub fn probe(
         let show_error = |error| format!("{command:?}: {error:?}");
         let reply = parse_command_complete(&bytes).map_err(show_error)?;
         match command {
-            Command::Reset => reply.reset().map_err(show_error)?,
+            Command::Reset => {
+                reply.reset().map_err(show_error)?;
+                if let Some((query, before)) = intel {
+                    let after = usb.intel_firmware(&pipe, &mut events, query)?;
+                    if before.hardware != after.hardware {
+                        return Err("Intel hardware identity changed after Reset. Restore Windows Bluetooth.".into());
+                    }
+                }
+            }
             Command::ReadLocalVersion => {
                 let version = reply.local_version().map_err(show_error)?;
+                if identity.family().is_some_and(|family| {
+                    family.realtek_minimum_version().is_some()
+                        && !family.retained_patch_candidate(&version)
+                }) {
+                    return Err("Realtek firmware returned to ROM after Reset. Stop playback to restore Windows Bluetooth.".into());
+                }
                 if identity.vendor == 0x0a12
                     && identity.product == 1
                     && playback.is_some()
@@ -628,7 +716,7 @@ pub fn probe(
                 println!("ACL buffer: {limits:?}");
                 acl_limits = Some(limits);
             }
-            Command::WriteExtendedInquiryMode => {
+            Command::WriteExtendedInquiryMode | Command::ReadIntelVersion { .. } => {
                 unreachable!("Inquiry mode is set only for a scan")
             }
         }
@@ -643,7 +731,7 @@ pub fn probe(
             let limits = acl_limits.ok_or("Controller ACL buffer limits unavailable.")?;
             let key = usb.bond_store(&pipe, &mut events, address)?.load()?;
             if key.is_none() && playback.is_some() {
-                return Err("Playback needs an serein bond. Use --pair first.".into());
+                return Err("Playback needs an ecifircas bond. Use --pair first.".into());
             }
             usb.probe_acl(
                 &pipe,
@@ -662,7 +750,7 @@ pub fn probe(
             let store = usb.bond_store(&pipe, &mut events, address)?;
             if !replace_existing && store.load()?.is_some() {
                 return Err(
-                    "Already paired with serein. Use --avdtp to authenticate with the saved bond."
+                    "Already paired with ecifircas. Use --avdtp to authenticate with the saved bond."
                         .into(),
                 );
             }

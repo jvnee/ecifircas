@@ -42,6 +42,6 @@ The driver checks the request size and ABI, validates channel indices and MTUs, 
 
 While powered, the diagnostic registers PSM `0x0019` and advertises its A2DP Source service. Incoming signalling requests are copied into a bounded queue and handled on a passive-level work item. Only the paired peer represented by the profile child can supply a reusable incoming signalling channel. The first Open request claims that channel if it is still connected. Unexpected or additional connections are rejected. The client answers peer Discover, Start and Suspend messages without confusing their transaction labels with its own pending exchange. Simultaneous-open arbitration, incoming media and native end-to-end playback remain unverified.
 
-`build-probe.ps1 -TraceBluetooth` enables driver diagnostics. The native client can log signalling packets with the `OPENLDAC_TRACE_CONTROL` environment variable. Media packets and pairing keys are not included by this client trace.
+`build-probe.ps1 -TraceBluetooth` enables driver diagnostics. The native client can log signalling packets with the `ECIFIRCAS_TRACE_CONTROL` environment variable. Media packets and pairing keys are not included by this client trace.
 
 The VM procedure and current hardware evidence are in [STATUS.md](STATUS.md).

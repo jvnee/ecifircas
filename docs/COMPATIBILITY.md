@@ -2,8 +2,6 @@
 
 Compatibility depends on the headphones, controller, Windows driver and playback mode. A motherboard name alone does not identify its Bluetooth chip; board revisions can use different modules.
 
-This page includes the next desktop build. The published preview 4 native
-installer remains LDAC-only, and its USB package has the earlier controller list.
 
 ## Native playback
 
@@ -26,21 +24,21 @@ Native playback uses test-signed drivers. This preview is not Microsoft producti
 
 USB playback takes over one Bluetooth adapter and restores its Windows driver when stopped. It does not require our native driver or Windows Test Mode. Other devices using that adapter disconnect during takeover.
 
-The next app, protected playback worker and Rust engine share one controller catalog. Its 22 USB identities cover the following cohorts:
+The next app, protected playback worker and Rust engine share one controller catalog. Its 25 USB identities cover the following cohorts:
 
 | Controller cohort | USB IDs | Current qualification |
 | --- | --- | --- |
 | Barrot | `33FA:0010`, `33FA:0012` | UGREEN `0010` has physical playback evidence. `0012` uses the same scoped framing policy but needs its own listening test. |
 | CSR | `0A12:0001` | Experimental. The ID is also used by clones; controller checks can reject them. |
-| Intel legacy-version cohort | `8087:0025`, `0026`, `0029` | Experimental retained-firmware handoff. Vendor firmware status must be operational before and after Reset. |
+| Intel legacy-version cohort | `8087:0025`, `0026`, `0029`, `0AAA` | Experimental retained-firmware handoff. Vendor firmware status must be operational before and after Reset. |
 | Intel TLV-version cohort | `8087:0032`, `0033` | Experimental retained-firmware handoff with TLV identity/image-state checks before and after Reset. |
 | Realtek RTL8821C/CE | `0BDA:C821`; `13D3:3529`, `3533`, `3558` | Experimental. Rejects known ROM and invalid versions before and after Reset. |
-| Realtek RTL8761BU/BUV | `0BDA:8771`, `0B05:190E`, `2357:0604` | Experimental retained-patch candidate checks; physical acceptance pending. |
+| Realtek RTL8761BU/BUV | `0BDA:8771`, `A729`, `A760`; `0B05:190E`, `2357:0604` | Experimental retained-patch candidate checks; physical acceptance pending. |
 | Realtek RTL8852AE | `0BDA:2852`, `C852` | Experimental retained-patch candidate checks; physical acceptance pending. |
 | Realtek RTL8852BE | `0BDA:4853`, `B85B`, `887B` | Experimental retained-patch candidate checks; physical acceptance pending. |
 | Realtek RTL8852CE | `13D3:3586`, `3587` | Experimental retained-patch candidate checks; physical acceptance pending. |
 
-The catalog enables qualification attempts. It is not a list of 22 tested adapters. If Windows firmware does not survive takeover, the engine refuses playback and the worker attempts to restore Windows Bluetooth. This build does not upload controller firmware.
+The catalog enables qualification attempts. It is not a list of 25 tested adapters. If Windows firmware does not survive takeover, the engine refuses playback and the worker attempts to restore Windows Bluetooth. This build does not upload controller firmware.
 
 Takeover requires the Windows Bluetooth setup class, an original driver that can be restored, and a primary `E0/01/01` HCI interface with valid interrupt-IN, bulk-IN and bulk-OUT endpoints. Wi-Fi functions, RFCOMM software devices and arbitrary composite interfaces are not eligible.
 
@@ -55,3 +53,5 @@ Start with the safe SBC preset or a previously tested LDAC setting. Test playbac
 Use the app's compatibility report. It includes detected Bluetooth VID/PID pairs even when a controller is not enabled for USB; it excludes serial numbers and Bluetooth addresses. Add the headphone model and what you heard, then review the text before sharing.
 
 See [USB setup](USB_SETUP.md) for the first connection and [codec status](../README.md#codecs) for encoder limitations.
+
+Setup labels catalog entries as experimental unless the controller has local hardware acceptance. The USB main page offers Restore Windows Bluetooth without opening Settings. MediaTek and Broadcom USB takeover are not enabled in this build; native mode continues to use their Windows Bluetooth drivers.

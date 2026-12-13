@@ -34,12 +34,19 @@ pub struct FdkAacEncoder {
     context: NonNull<c_void>,
     encode: Encode,
     destroy: Destroy,
-    budget: AacFrameBudget,
     bitrate: u32,
+    latm: bool,
+    maximum_output: usize,
     _library: Library,
 }
 impl FdkAacEncoder {
     pub fn new(receiver_ceiling: u32, media_mtu: u16) -> Result<Self, String> {
+        Self::new_transport(receiver_ceiling, media_mtu, false)
+    }
+    pub fn new_latm(receiver_ceiling: u32, media_mtu: u16) -> Result<Self, String> {
+        Self::new_transport(receiver_ceiling, media_mtu, true)
+    }
+    fn new_transport(receiver_ceiling: u32, media_mtu: u16, latm: bool) -> Result<Self, String> {
         let budget = AacFrameBudget::for_mtu(media_mtu, receiver_ceiling)
             .map_err(|_| "The media packet is too small for complete AAC frames.")?;
         // FDK's bit reservoir/byte alignment can exceed the nominal peak by a
@@ -53,7 +60,7 @@ impl FdkAacEncoder {
         }
         let path = std::env::current_exe()
             .map_err(|e| e.to_string())?
-            .with_file_name("serein-aac.dll");
+            .with_file_name("ecifircas-aac.dll");
         let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
         // Only the verified adjacent encoder and system dependencies may load.
         let module = unsafe {
@@ -64,22 +71,27 @@ impl FdkAacEncoder {
             )
         };
         if module.is_null() {
-            return Err("Could not load the bundled serein-aac.dll encoder.".into());
+            return Err("Could not load the bundled ecifircas-aac.dll encoder.".into());
         }
         let library = Library(module);
         unsafe {
-            let abi = GetProcAddress(module, c"serein_aac_abi".as_ptr().cast())
+            let abi = GetProcAddress(module, c"ecifircas_aac_abi".as_ptr().cast())
                 .ok_or("Invalid AAC encoder ABI.")?;
             if std::mem::transmute::<Procedure, Abi>(abi)() != 1 {
                 return Err("Unsupported AAC encoder ABI.".into());
             }
-            let create = GetProcAddress(module, c"serein_aac_create".as_ptr().cast())
+            let create_name = if latm {
+                c"ecifircas_aac_create_latm_v1"
+            } else {
+                c"ecifircas_aac_create"
+            };
+            let create = GetProcAddress(module, create_name.as_ptr().cast())
                 .ok_or("Missing AAC create procedure.")?;
-            let encode = GetProcAddress(module, c"serein_aac_encode".as_ptr().cast())
+            let encode = GetProcAddress(module, c"ecifircas_aac_encode".as_ptr().cast())
                 .ok_or("Missing AAC encode procedure.")?;
-            let destroy = GetProcAddress(module, c"serein_aac_destroy".as_ptr().cast())
+            let destroy = GetProcAddress(module, c"ecifircas_aac_destroy".as_ptr().cast())
                 .ok_or("Missing AAC destroy procedure.")?;
-            let bitrate = GetProcAddress(module, c"serein_aac_bitrate".as_ptr().cast())
+            let bitrate = GetProcAddress(module, c"ecifircas_aac_bitrate".as_ptr().cast())
                 .ok_or("Missing AAC bitrate procedure.")?;
             let create = std::mem::transmute::<Procedure, Create>(create);
             let context = NonNull::new(create(peak, peak))
@@ -88,7 +100,12 @@ impl FdkAacEncoder {
                 context,
                 encode: std::mem::transmute::<Procedure, Encode>(encode),
                 destroy: std::mem::transmute::<Procedure, Destroy>(destroy),
-                budget,
+                latm,
+                maximum_output: if latm {
+                    usize::from(media_mtu).saturating_sub(12)
+                } else {
+                    budget.maximum_raw_bytes()
+                },
                 bitrate: std::mem::transmute::<Procedure, Bitrate>(bitrate)(context.as_ptr()),
                 _library: library,
             };
@@ -100,6 +117,9 @@ impl FdkAacEncoder {
     }
     pub fn bitrate(&self) -> u32 {
         self.bitrate
+    }
+    pub fn outputs_latm(&self) -> bool {
+        self.latm
     }
     pub fn encode(&mut self, left: &[f64], right: &[f64]) -> Result<Vec<Vec<u8>>, String> {
         if left.len() != 1024 || right.len() != 1024 {
@@ -125,7 +145,7 @@ impl FdkAacEncoder {
                 output.len() as u32,
             )
         };
-        if count < 0 || count as usize > self.budget.maximum_raw_bytes() {
+        if count < 0 || count as usize > self.maximum_output || count as usize > output.len() {
             return Err("AAC output exceeded its complete-frame packet budget.".into());
         }
         Ok(if count == 0 {

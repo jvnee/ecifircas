@@ -45,7 +45,7 @@ pub struct VoicePreview {
 }
 impl VoicePreview {
     pub fn new(rate: u32, wide: bool) -> Option<Self> {
-        if ![44_100, 48_000, 88_200, 96_000].contains(&rate) {
+        if ![44_100, 48_000, 88_200, 96_000, 192_000].contains(&rate) {
             return None;
         }
         let cutoff = if wide { 7000.0 } else { 3400.0 };

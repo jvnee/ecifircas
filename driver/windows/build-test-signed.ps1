@@ -15,18 +15,18 @@ $archive = [IO.Path]::GetFullPath($OutputArchive, $PWD.ProviderPath)
 $parent = (Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($archive))).FullName
 if ([IO.Path]::GetExtension($archive) -ne '.zip') { throw 'Specify a ZIP output file.' }
 $work = (New-Item -ItemType Directory -Path (Join-Path $parent ([Guid]::NewGuid().ToString('N')))).FullName
-$packages = 'OpenLdacProfileProbe', 'OpenLdacRender'
+$packages = 'EcifircasProfileProbe', 'EcifircasRender'
 $clients = 'profile-service.exe', 'profile-tone.exe', 'install-lab-service.ps1', 'read-probe.ps1'
 $keyFile = Join-Path $work 'temporary-key.pfx'
-$publicFile = Join-Path $work 'OpenLDAC-Lab-Test.cer'
-$zipFile = Join-Path $work 'OpenLDAC-test-signed.zip'
+$publicFile = Join-Path $work 'Ecifircas-Lab-Test.cer'
+$zipFile = Join-Path $work 'Ecifircas-test-signed.zip'
 $key = [Security.Cryptography.RSA]::Create(3072)
 $certificate = $null
 
 try {
     # Create a fresh test certificate in memory. The signing PC's trust stores are untouched.
     $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new(
-        'CN=serein Lab Test', $key, [Security.Cryptography.HashAlgorithmName]::SHA256,
+        'CN=ecifircas Lab Test', $key, [Security.Cryptography.HashAlgorithmName]::SHA256,
         [Security.Cryptography.RSASignaturePadding]::Pkcs1)
     $usage = [Security.Cryptography.OidCollection]::new()
     $null = $usage.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))

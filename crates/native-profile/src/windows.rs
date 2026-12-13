@@ -35,6 +35,7 @@ use windows_sys::{
 use crate::{Channel, ChannelMtu, L2capLink, MAX_L2CAP_MTU, validate_mtu};
 
 pub mod control;
+mod io_event;
 
 const INTERFACE: GUID = GUID::from_u128(0x20ed7d8d_b7fe_443b_9ccd_8e7572febb87);
 const ABI: u32 = 1;
@@ -146,7 +147,7 @@ impl WindowsLink {
                 } else {
                     io::ErrorKind::InvalidInput
                 },
-                "connect exactly one headset with the serein native test profile bound",
+                "connect exactly one headset with the ecifircas native test profile bound",
             ));
         };
         let key = crate::playback::device_key(&path.to_string_lossy()).ok_or_else(|| {
@@ -191,11 +192,7 @@ impl WindowsLink {
                 "Native playback is stopping",
             ));
         }
-        let event = unsafe { CreateEventW(null(), 1, 0, null()) };
-        if event.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let event = unsafe { OwnedHandle::from_raw_handle(event) };
+        let event = io_event::acquire()?;
         let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
         overlapped.hEvent = event.as_raw_handle();
         let handle = self.file.as_raw_handle().cast();
@@ -245,6 +242,9 @@ impl WindowsLink {
                 Some(io::Error::last_os_error())
             };
         }
+        // The pending path has drained completion, even when cancellation raced
+        // success. Never return an event to the cache while the driver owns it.
+        io_event::release(event);
         if let Some(error) = error {
             if code != POLL || !matches!(error.raw_os_error(), Some(121 | 1460)) {
                 eprintln!("Native Bluetooth request {code:#x} failed: {error}");
@@ -277,7 +277,7 @@ impl L2capLink for WindowsLink {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "incompatible serein profile driver",
+                "incompatible ecifircas profile driver",
             ));
         }
         let mtu = ChannelMtu {
@@ -330,9 +330,9 @@ impl L2capLink for WindowsLink {
 }
 
 fn trace_control(direction: &str, channel: Channel, packet: &[u8]) {
-    if channel == Channel::Signalling && std::env::var_os("OPENLDAC_TRACE_CONTROL").is_some() {
+    if channel == Channel::Signalling && std::env::var_os("ECIFIRCAS_TRACE_CONTROL").is_some() {
         eprintln!("AVDTP {direction}: {:02x?}", packet);
-        if std::env::var("OPENLDAC_TRACE_CONTROL").as_deref() == Ok("eventlog") {
+        if std::env::var("ECIFIRCAS_TRACE_CONTROL").as_deref() == Ok("eventlog") {
             use windows_sys::Win32::System::EventLog::{
                 DeregisterEventSource, EVENTLOG_INFORMATION_TYPE, RegisterEventSourceW,
                 ReportEventW,
@@ -345,7 +345,7 @@ fn trace_control(direction: &str, channel: Channel, packet: &[u8]) {
             let strings = [message.as_ptr()];
             // Event Log copies the bounded control message before the buffers expire.
             unsafe {
-                let source = RegisterEventSourceW(null(), windows_sys::w!("OpenLDACNativeLab"));
+                let source = RegisterEventSourceW(null(), windows_sys::w!("EcifircasNativeLab"));
                 if !source.is_null() {
                     ReportEventW(
                         source,

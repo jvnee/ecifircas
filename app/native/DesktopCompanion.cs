@@ -29,6 +29,9 @@ internal sealed class DesktopCompanion : IDisposable {
     readonly DesktopShortcuts shortcuts;
     readonly OutputSwitching outputSwitching;
     readonly bool isolated;
+    readonly ObservationCache<Tuple<EcifircasDeviceSetup.Headset,bool>> topology=new ObservationCache<Tuple<EcifircasDeviceSetup.Headset,bool>>(
+        ()=>{var bound=EcifircasDeviceSetup.BoundHeadset();return Tuple.Create(bound,bound!=null && EcifircasDeviceSetup.HasRenderOutput());},TimeSpan.FromSeconds(5));
+    System.Windows.Interop.HwndSource deviceSource;
     DesktopPreferences desktopPreferences;
     string nativeOutputId;
     DateTime outputsReadAt;
@@ -54,15 +57,26 @@ internal sealed class DesktopCompanion : IDisposable {
     int? battery;
     bool connected, polling;
     SonyControl.State noiseState;
-    bool noiseBusy;
+    bool noiseBusy; int? pendingNoise;
+    long noiseRevision;
     bool quitting, checking, disposed;
-    static readonly Uri Releases = new Uri("https://github.com/jvnee/serein/releases/latest");
+    static readonly Uri Releases = new Uri("https://github.com/jvnee/ecifircas/releases/latest");
 
     internal DesktopCompanion(Window window, Func<bool> installed, Func<bool> setupBusy = null, bool isolated = false) {
-        this.window = window;
+        this.window = window;window.Resources["EqualizerControls"]=new Func<PlaybackControlReply>(()=>controls);
+        window.Resources["NoiseSnapshot"]=new Func<NoiseSnapshot>(NoiseSnapshot);
+        window.Resources["NoiseExchange"]=new Func<int?,Task<NoiseSnapshot>>(ExchangeNoise);
+        window.Resources["PlaybackPreferences"]=new Func<PlaybackPreferences>(()=>controls.Preferences.Copy());
+        window.Resources["PlaybackCodecSupported"]=new Func<byte,bool>(codec=>controls.Available && codec<=controls.MaximumCodec);
+        window.Resources["PlaybackHealth"]=new Func<PlaybackHealth>(()=>new PlaybackHealth{Key=connected && controls.Available ? controls.Key.ToString("x16") : null,Streaming=connected && controls.Available && controls.Phase==2 && controls.Preferences.Enabled,Fresh=connected && snapshot.Current(DateTime.UtcNow),Codec=snapshot.Codec,MeasuredAt=snapshot.MeasuredAt,Kbps=snapshot.Kbps,Underruns=snapshot.Underruns,Resets=snapshot.ClockResets,Message=snapshot.RecoveryMessage});
+        window.Resources["TroubleshootingApply"]=new Func<PlaybackPreferences,Task<bool>>(async value=>{if(!controls.Available || value.Codec>controls.MaximumCodec)return false;ulong key=controls.Key;await SavePreferences(value);return controls.Available && controls.Key==key && StabilityTuner.Same(controls.Preferences,value);});
+        window.Resources["PlaybackRetry"]=new Func<Task>(RetryPlayback);
         this.installed = installed;
         this.setupBusy = setupBusy ?? (() => false);
         this.isolated=isolated;
+        window.SourceInitialized+=(s,e)=>{deviceSource=System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(window).Handle);if(deviceSource!=null)deviceSource.AddHook(DeviceChanged);};
+        window.Closed+=(s,e)=>{if(deviceSource!=null)deviceSource.RemoveHook(DeviceChanged);};
+        ((Border)window.FindName("TelephonyGuardHost")).Child=new TelephonyGuardPanel(()=>peerIdentity ?? (((ComboBox)window.FindName("Headphones")).SelectedItem as EcifircasDeviceSetup.Headset ?? new EcifircasDeviceSetup.Headset()).Instance,()=>false).View;
         desktopPreferences=isolated ? new DesktopPreferences() : DesktopPreferences.Load();
         outputSwitching=new OutputSwitching(new WindowsAudioOutputs());
         shortcuts=new DesktopShortcuts(window,OnShortcut);
@@ -76,7 +90,7 @@ internal sealed class DesktopCompanion : IDisposable {
         });
         tunerPanel=new StabilityTunerPanel(tuner);
         ((Border)window.FindName("TuningHost")).Child=tunerPanel.View;
-        playbackPanel = new PlaybackPanel(SavePreferences, RetryPlayback, false);
+        ((Button)window.FindName("UndoPlayback")).Click+=async(s,e)=>await UndoPlayback(); playbackPanel = new PlaybackPanel(SavePreferences, RetryPlayback, false);
         playbackPanel.NoiseSelection = mode => RefreshNoise(mode);
         ((Button)window.FindName("NoiseRefresh")).Click += async (s,e) => await RefreshNoise(null);
         ((Border)window.FindName("SettingsHost")).Child = playbackPanel.View;
@@ -85,22 +99,22 @@ internal sealed class DesktopCompanion : IDisposable {
         ((Button)window.FindName("SettingsTab")).Click += async (s,e) => { Navigate(true); await desktopSettings.RefreshOutputs(); };
         Navigate(false);
         tray = new Forms.NotifyIcon {
-            Text = "serein",
+            Text = "ecifircas",
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location),
             Visible = true
         };
         tray.MouseUp += (s, e) => { if (e.Button == Forms.MouseButtons.Left || e.Button == Forms.MouseButtons.Right) ShowFlyout(); };
         window.Closing += Closing;
         window.Closed += (s, e) => Dispose();
-        window.StateChanged += (s, e) => { if (window.WindowState == WindowState.Minimized) window.Hide(); };
-        ((Button)window.FindName("Diagnostics")).Click += async (s, e) => await ShowDiagnostics();
+
+        ((Button)window.FindName("SessionReport")).Click+=(s,e)=>ListeningReport.Show(window,()=>snapshot,()=>controls); ((Button)window.FindName("Diagnostics")).Click += async (s, e) => await ShowDiagnostics();
         ((Button)window.FindName("Updates")).Click += async (s, e) => await CheckUpdates(true);
         ((Button)window.FindName("ReleasePage")).Click += (s, e) => Open(Releases.AbsoluteUri);
         ((Button)window.FindName("Compatibility")).Click += (s, e) => ShowCompatibility();
         ((Button)window.FindName("MinimizeTray")).Click += (s, e) => window.Hide();
-        ((Button)window.FindName("Refresh")).Click += async (s, e) => { nextBattery = nextPoll = DateTime.MinValue; await RefreshStatus(); };
+        ((Button)window.FindName("Refresh")).Click += async (s, e) => { topology.Invalidate();nextBattery = nextPoll = DateTime.MinValue; await RefreshStatus(); };
         ((ComboBox)window.FindName("Headphones")).SelectionChanged += async (s, e) => {
-            battery = null; nextBattery = nextPoll = DateTime.MinValue; PaintStatus(); await RefreshStatus();
+            topology.Invalidate();battery = null; nextBattery = nextPoll = DateTime.MinValue; PaintStatus(); await RefreshStatus();
         };
         statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         statusTimer.Tick += async (s, e) => await RefreshStatus();
@@ -114,26 +128,30 @@ internal sealed class DesktopCompanion : IDisposable {
         };
     }
 
-    async Task RefreshStatus() {
+    IntPtr DeviceChanged(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled){
+        if(message==0x219){topology.Invalidate();nextBattery=nextPoll=DateTime.MinValue;}
+        return IntPtr.Zero;
+    }
+    async Task RefreshStatus() { if(DesktopShell.Demo){DemoStatus();return;}
         if (polling || disposed || DateTime.UtcNow < nextPoll) return;
         polling = true;
         try {
-            var selected = ((ComboBox)window.FindName("Headphones")).SelectedItem as OpenLdacDeviceSetup.Headset;
+            var selected = ((ComboBox)window.FindName("Headphones")).SelectedItem as EcifircasDeviceSetup.Headset;
             string selectedIdentity = selected == null ? null : selected.Instance;
             string previousIdentity = peerIdentity;
             bool readBattery = DateTime.UtcNow >= nextBattery;
             var result = await Task.Run(() => {
                 var playback = PlaybackStatus.Read();
-                var bound = OpenLdacDeviceSetup.BoundHeadset();
+                var devices=topology.Read();var bound=devices.Item1;
                 string identity = bound != null ? bound.Instance : selectedIdentity;
                 bool linked = HeadphoneBattery.Connected(identity);
-                bool ready = bound != null && OpenLdacDeviceSetup.HasRenderOutput();
+                bool ready = devices.Item2;
                 if (!linked || !ready) { playback.Kbps = null; playback.SampleRate = null; }
                 int? level = (readBattery || identity != previousIdentity) && linked ? HeadphoneBattery.Read(identity) : null;
                 return Tuple.Create(playback, identity, linked, level, bound, ready);
             });
             if (disposed) return;
-            var current = ((ComboBox)window.FindName("Headphones")).SelectedItem as OpenLdacDeviceSetup.Headset;
+            var current = ((ComboBox)window.FindName("Headphones")).SelectedItem as EcifircasDeviceSetup.Headset;
             if ((current == null ? null : current.Instance) != selectedIdentity) { nextPoll = DateTime.MinValue; return; }
             snapshot = result.Item1;
             nativeReady = result.Item6;
@@ -161,18 +179,19 @@ internal sealed class DesktopCompanion : IDisposable {
             connected = false; battery = null; PaintStatus();
         } finally {
             polling = false;
-            // Leave margin for the timer tick; a full three-second gate on a
-            // three-second timer would skip every other tick after the read.
-            nextPoll = DateTime.UtcNow.AddSeconds(desktopPreferences.AutoOutput || window.IsVisible || (flyout != null && flyout.IsVisible) ? 2.5 : 11.5);
+            // Leave margin for the timer tick; a full one-second gate on a
+            // one-second timer would skip every other tick after the read.
+            var recording=window.Resources["PlaybackCheckActive"] as Func<bool>;
+            nextPoll = DateTime.UtcNow.AddSeconds(desktopPreferences.AutoOutput || window.IsVisible || (flyout != null && flyout.IsVisible) || (recording!=null && recording()) ? 0.75 : 11.5);
         }
     }
 
     async Task<System.Collections.Generic.IList<AudioOutput>> ReadOutputs() {
-        if(isolated)return new System.Collections.Generic.List<AudioOutput>();
+        if(DesktopShell.Demo)return new System.Collections.Generic.List<AudioOutput>{new AudioOutput{Id="preview-output",Name="Desk speakers"}}; if(isolated)return new System.Collections.Generic.List<AudioOutput>();
         var outputs=await Task.Run(()=>WindowsAudioOutputs.List());
         var fallbacks=new System.Collections.Generic.List<AudioOutput>();nativeOutputId=null;
         foreach(var output in outputs){
-            if(Regex.IsMatch(output.Name,@" \((?:serein|OpenLDAC) Audio\)$",RegexOptions.CultureInvariant))nativeOutputId=output.Id;
+            if(Regex.IsMatch(output.Name,@" \((?:ecifircas|Ecifircas) Audio\)$",RegexOptions.CultureInvariant))nativeOutputId=output.Id;
             else fallbacks.Add(output);
         }
         outputsReadAt=DateTime.UtcNow;
@@ -195,7 +214,7 @@ internal sealed class DesktopCompanion : IDisposable {
         finally{outputBusy=false;}
     }
     async Task<string> SaveDesktopPreferences(DesktopPreferences value) {
-        if(isolated)return "Desktop integration is disabled during automated tests.";
+        if(DesktopShell.Demo){desktopPreferences=value.Copy();return null;} if(isolated)return "Desktop integration is disabled during automated tests.";
         var previous=desktopPreferences.Copy();bool startupChanged=value.StartInTray!=previous.StartInTray;
         try {
 #if LOCAL_PREVIEW
@@ -236,8 +255,23 @@ internal sealed class DesktopCompanion : IDisposable {
     }
     internal void ActivateWindow(){Show();}
 
-    async Task RefreshNoise(int? mode) {
-        if(noiseBusy || disposed || setupBusy())return;
+    async Task<NoiseSnapshot> ExchangeNoise(int? mode){
+        // Automation needs the result of this exact request. The manual control
+        // queue can legitimately be retargeted by another click while busy.
+        if(noiseBusy || disposed || (setupBusy!=null && setupBusy()))return new NoiseSnapshot{Error="Headphone controls are busy. Try again shortly."};
+        long before=noiseRevision;
+        string identity=peerIdentity;
+        await RefreshNoise(mode);
+        var result=NoiseSnapshot();
+        if(noiseRevision==before || identity!=peerIdentity || (mode.HasValue && result.Mode!=mode.Value)){
+            result.Available=false;
+            result.Error="The headphones did not confirm the request. Try Check compatibility again.";
+        }
+        return result;
+    }
+    NoiseSnapshot NoiseSnapshot(){return new NoiseSnapshot{Key=connected ? peerIdentity : null,Available=connected && !noiseBusy && noiseState!=null,Mode=noiseState==null ? 0 : noiseState.Mode};}
+    async void QueueNoise(int mode){await RefreshNoise(mode);} async Task RefreshNoise(int? mode) { if(DesktopShell.Demo){noiseState=new SonyControl.State{Mode=mode??(noiseState==null ? 1 : noiseState.Mode),Level=10};noiseRevision++;playbackPanel.UpdateNoise(noiseState,false,null);return;}
+        if(disposed || setupBusy())return; if(noiseBusy){if(mode.HasValue)pendingNoise=mode;return;}
         string identity=peerIdentity;
         if(String.IsNullOrEmpty(identity)){((TextBlock)window.FindName("NoiseStatus")).Text="Connect your paired headphones first.";return;}
         noiseBusy=true;((Button)window.FindName("NoiseRefresh")).IsEnabled=false;
@@ -246,7 +280,8 @@ internal sealed class DesktopCompanion : IDisposable {
             var state=mode.HasValue ? await SonyControl.Set(identity,mode.Value) : await SonyControl.Read(identity);
             if(disposed || identity!=peerIdentity)return;
             noiseState=state;
-            playbackPanel.UpdateNoise(state,false,null);
+            noiseRevision++;
+            if(!pendingNoise.HasValue)playbackPanel.UpdateNoise(state,false,null);
             ((TextBlock)window.FindName("NoiseStatus")).Text="Sony noise controls connected. Change the mode on the Playback page.";
         } catch(Exception) {
             if(!disposed && identity==peerIdentity) {
@@ -254,11 +289,22 @@ internal sealed class DesktopCompanion : IDisposable {
                 ((TextBlock)window.FindName("NoiseStatus")).Text="Headphone controls are unavailable. Close another Sony control app and try again. Audio playback is unchanged.";
             }
         } finally {
-            noiseBusy=false;
-            if(!disposed)((Button)window.FindName("NoiseRefresh")).IsEnabled=true;
+            noiseBusy=false; if(pendingNoise.HasValue && !disposed && identity==peerIdentity){int next=pendingNoise.Value;pendingNoise=null;QueueNoise(next);}else pendingNoise=null;
+            if(!disposed)((Button)window.FindName("NoiseRefresh")).IsEnabled=!noiseBusy;
         }
     }
-    void PaintStatus() {
+    internal Task PreviewRefresh(){return RefreshStatus();}
+    void DemoStatus(){
+        if(!controls.Available)controls=new PlaybackControlReply{Available=true,Key=17,MaximumCodec=7,Phase=2,EffectiveQuality=1,Preferences=new PlaybackPreferences()};
+        var value=controls.Preferences;nativeReady=connected=true;battery=80;peerIdentity="design-preview";
+        int hz=new[]{48000,44100,48000,88200,96000,192000}[value.Rate];
+        double bitrate=value.Mode==2 ? 660 : value.Mode==3 ? 330 : 990;
+        snapshot=new PlaybackStatus{ServiceRunning=true,Service="Running",MeasuredAt=DateTime.UtcNow,Kbps=bitrate,SampleRate=hz,MixRate=48000,MixBits=32,MixChannels=2,ProcessingBits=new[]{24,16,24,32}[value.Depth],Underruns=0,ClockResets=0,Codec=new[]{"LDAC","SBC","SBC XQ","AAC","aptX","aptX HD","LDAC","LHDC V5"}[value.Codec]};
+        ((TextBlock)window.FindName("InstalledHeadphones")).Text="WH-1000XM5";
+        ((TextBlock)window.FindName("Adapter")).Text="Preview adapter · no hardware connection";
+        PaintStatus();if(noiseState==null){noiseState=new SonyControl.State{Mode=1,Level=10};playbackPanel.UpdateNoise(noiseState,false,null);}
+    }
+    void PaintStatus() { PaintHistory();
         DateTime now = DateTime.UtcNow;
         tuner.Observe(snapshot,now);tunerPanel.Paint();
         bool streaming = nativeReady && connected && snapshot.Current(now);
@@ -268,12 +314,12 @@ internal sealed class DesktopCompanion : IDisposable {
             status = controls.Phase == 3 ? (snapshot.RecoveryMessage == null ? "Reconnecting audio" : "Playback needs attention") : controls.Phase == 1 || retryPending ? "Connecting audio" : connected ? "Ready for audio" : "Waiting for headphones";
         }
         ((TextBlock)window.FindName("ConnectionState")).Text = status;
-        ((TextBlock)window.FindName("MeasuredRate")).Text = streaming ? snapshot.Rate(now) : "—";
-        ((TextBlock)window.FindName("CurrentCodec")).Text = streaming ? snapshot.Codec : "—";
-        ((TextBlock)window.FindName("CurrentFormat")).Text = streaming && snapshot.SampleRate.HasValue ? (snapshot.SampleRate.Value / 1000.0).ToString("0.#") + " kHz" : "—";
+        ((TextBlock)window.FindName("MeasuredRate")).Text = streaming ? snapshot.Rate(now) : "-";
+        ((TextBlock)window.FindName("CurrentCodec")).Text = streaming ? snapshot.Codec : "-";
+        ((TextBlock)window.FindName("CurrentFormat")).Text = streaming && snapshot.SampleRate.HasValue ? (snapshot.SampleRate.Value / 1000.0).ToString("0.#") + " kHz" : "-";
         ((TextBlock)window.FindName("TimingStatus")).Text = streaming ? snapshot.Timing(now) : "Waiting for playback";
         string channel = controls.Available && controls.Preferences.Comparison != 0 ? "Mono preview · stereo " + snapshot.Codec + " transport" : "Stereo";
-        ((TextBlock)window.FindName("MeasurementNote")).Text = streaming ? channel + " · Codec payload · three-second average" : "No current throughput measurement. Start audio through serein Audio.";
+        ((TextBlock)window.FindName("MeasurementNote")).Text = streaming ? channel + " · Codec payload · one-second average" : "No current throughput measurement. Start audio through ecifircas Audio.";
         if (!setupBusy() && snapshot.ServiceRunning && nativeReady) {
             ((TextBlock)window.FindName("State")).Text = streaming ? "Playing through Windows Bluetooth." : "Native playback is ready.";
             ((TextBlock)window.FindName("Detail")).Text = streaming ? "Windows volume and media controls stay available. The app can stay closed." : "Choose the installed headphone output in Windows Sound. Playback reconnects in the background.";
@@ -284,7 +330,7 @@ internal sealed class DesktopCompanion : IDisposable {
         }
         if (!setupBusy() && snapshot.ServiceRunning && !nativeReady) {
             ((TextBlock)window.FindName("State")).Text = "Native playback needs recovery.";
-            ((TextBlock)window.FindName("Detail")).Text = "The headset profile or serein audio output is missing. Open playback setup to review recovery options.";
+            ((TextBlock)window.FindName("Detail")).Text = "The headset profile or ecifircas audio output is missing. Open playback setup to review recovery options.";
         }
         if (streaming && controls.Available && controls.Preferences.Comparison != 0) {
             ((TextBlock)window.FindName("Detail")).Text = "Voice bandwidth comparison is on. Mono simulation over " + snapshot.Codec + "; this is not a hands-free Bluetooth connection.";
@@ -293,22 +339,13 @@ internal sealed class DesktopCompanion : IDisposable {
         string batteryText = battery.HasValue ? battery.Value + "% reported by Windows" : "Windows has not reported a battery level for these headphones.";
         badge.ToolTip = batteryText;
         System.Windows.Automation.AutomationProperties.SetName(badge, battery.HasValue ? "Headphone battery " + battery.Value + " percent" : "Headphone battery unavailable");
-        var fill = (Border)window.FindName("BatteryFill");
-        double width = (battery ?? 0) * .44;
-        if (Math.Abs(fill.Width - width) > .01) {
-            double from = fill.ActualWidth;
-            fill.BeginAnimation(FrameworkElement.WidthProperty, null);
-            fill.Width = width;
-            if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast && window.IsVisible)
-                fill.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(from, width, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
-        }
-        ((TextBlock)window.FindName("BatteryValue")).Text = battery.HasValue ? battery.Value.ToString() : "—";
-        tray.Text = ("serein · " + status).Substring(0, Math.Min(63, ("serein · " + status).Length));
+        BatteryPresenter.Paint((Border)window.FindName("BatteryFill"),(TextBlock)window.FindName("BatteryValue"),battery,44);
+        tray.Text = ("ecifircas · " + status).Substring(0, Math.Min(63, ("ecifircas · " + status).Length));
         if (controls.Available && !controls.Preferences.Enabled) {
             ((TextBlock)window.FindName("ConnectionState")).Text = "Playback paused";
             ((TextBlock)window.FindName("State")).Text = "Automatic playback is paused.";
             ((TextBlock)window.FindName("Detail")).Text = "Resume playback below or from the tray. Your settings are saved for these headphones.";
-            tray.Text = "serein · Playback paused";
+            tray.Text = "ecifircas · Playback paused";
         }
         playbackPanel.UpdateSbcTelemetry(snapshot.Current(DateTime.UtcNow) ? snapshot.SbcAdvertisedMaximum : null,snapshot.Current(DateTime.UtcNow) ? snapshot.SbcBitpool : null);
         playbackPanel.Update(controls, controlBusy, controlMessage ?? snapshot.RecoveryMessage, snapshot.SampleRate);
@@ -321,18 +358,38 @@ internal sealed class DesktopCompanion : IDisposable {
         PaintFlyout();
     }
 
-    async Task SavePreferences(PlaybackPreferences preferences) {
+    readonly PlaybackHistory history=new PlaybackHistory();bool restoringHistory;
+    void PaintHistory(){var button=(Button)window.FindName("UndoPlayback");button.Visibility=history.Available(controls) ? Visibility.Visible : Visibility.Collapsed;button.IsEnabled=!controlBusy && !restoringHistory;}
+    async Task UndoPlayback(){
+        if(controlBusy || restoringHistory || disposed)return;
+        ulong key=controls.Key;string identity=peerIdentity;
+        restoringHistory=true;PaintHistory();
+        try{
+            if(!DesktopShell.Demo){controlBusy=true;PaintStatus();var fresh=await PlaybackControlClient.Exchange(0,key,new PlaybackPreferences());if(disposed || peerIdentity!=identity){history.Clear();return;}controls=fresh;controlBusy=false;}
+            var previous=history.Previous(controls);if(previous==null){history.Clear();return;}
+            await SavePreferences(previous);if(controls.Available && controls.Key==key && StabilityTuner.Same(controls.Preferences,previous))history.Clear();
+        }finally{controlBusy=false;restoringHistory=false;if(!disposed){PaintHistory();PaintStatus();}}
+    }
+    async Task SavePreferences(PlaybackPreferences preferences){
+        if(disposed)return;
+        ulong key=controls.Key;string identity=peerIdentity;var previous=controls.Preferences.Copy();
+        await SavePreferencesCore(preferences);
+        if(disposed)return;
+        if(identity!=peerIdentity)history.Clear();else if(!restoringHistory)history.Record(key,previous,controls,preferences);
+        PaintHistory();
+    }
+    async Task SavePreferencesCore(PlaybackPreferences preferences) { if(DesktopShell.Demo){controls.Preferences=preferences.Copy();DemoStatus();return;}
         if (controlBusy || !controls.Available || disposed) return;
         controlBusy = true; controlMessage = "Saving settings…"; PaintStatus();
         retryPending = false;
-        bool latencyChanged = preferences.Latency != controls.Preferences.Latency || preferences.Rate != controls.Preferences.Rate || preferences.Codec != controls.Preferences.Codec;
+        bool latencyChanged = preferences.Latency != controls.Preferences.Latency || preferences.Rate != controls.Preferences.Rate || preferences.Codec != controls.Preferences.Codec || (preferences.Codec==7 && preferences.Depth!=controls.Preferences.Depth);
         try {
             controls = await PlaybackControlClient.Exchange(1, controls.Key, preferences);
             controlMessage = controls.Available ? null : controls.Error;
             if (controls.Available && preferences.Enabled && latencyChanged) { retryPending = true; retryRequestedAt = DateTime.UtcNow; controlMessage = "Reconnecting audio with the new playback format…"; }
         } finally { controlBusy = false; if (!disposed) PaintStatus(); nextPoll = DateTime.MinValue; }
     }
-    async Task RetryPlayback() {
+    async Task RetryPlayback() { if(DesktopShell.Demo){DemoStatus();return;}
         if (controlBusy || !controls.Available || disposed) return;
         controlBusy = true; controlMessage = "Requesting a fresh audio connection…"; PaintStatus();
         try {
@@ -346,8 +403,8 @@ internal sealed class DesktopCompanion : IDisposable {
         if (flyout == null) return;
         flyoutName.Text = ((TextBlock)window.FindName("InstalledHeadphones")).Text;
         flyoutStatus.Text = ((TextBlock)window.FindName("ConnectionState")).Text;
-        flyoutBattery.Text = battery.HasValue ? battery.Value.ToString() : "—";
-        flyoutBatteryFill.Width = (battery ?? 0) * .36;
+        flyoutBattery.Text = battery.HasValue ? battery.Value.ToString() : "-";
+        BatteryPresenter.Paint(flyoutBatteryFill,flyoutBattery,battery,36);
         flyoutBatteryBadge.ToolTip = battery.HasValue ? battery.Value + "% reported by Windows" : "Battery unavailable";
         System.Windows.Automation.AutomationProperties.SetName(flyoutBatteryBadge, battery.HasValue ? "Battery " + battery.Value + " percent" : "Battery unavailable");
         flyoutRate.Text = ((TextBlock)window.FindName("MeasuredRate")).Text + " kbps";
@@ -358,23 +415,23 @@ internal sealed class DesktopCompanion : IDisposable {
         if (flyout == null) {
             flyout = new Window { Width = 340, SizeToContent = SizeToContent.Height, MaxHeight = 640,
                 WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true,
-                Background = Brushes.Transparent, Foreground = Brushes.WhiteSmoke, ShowInTaskbar = false,
-                Resources = window.Resources, FontFamily = window.FontFamily, Title = "serein playback" };
+                Background = Brushes.Transparent, Foreground = DesktopTheme.B("Text"), ShowInTaskbar = false,
+                Resources = window.Resources, FontFamily = window.FontFamily, Owner=window, Title = "ecifircas playback" };
             var content = new StackPanel { Margin = new Thickness(18) };
-            flyoutStatus = new TextBlock { FontSize = 11, Foreground = Brushes.Silver, VerticalAlignment = VerticalAlignment.Center };
+            flyoutStatus = new TextBlock { FontSize = 11, Foreground = DesktopTheme.B("Muted"), VerticalAlignment = VerticalAlignment.Center };
             flyoutName = new TextBlock { FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
             flyoutBattery = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            flyoutBatteryFill = new Border { Background = Brushes.DimGray, CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
-            var batteryGrid = new Grid { ClipToBounds = true }; batteryGrid.Children.Add(flyoutBatteryFill); batteryGrid.Children.Add(flyoutBattery);
+            flyoutBatteryFill = new Border { Background = DesktopTheme.B("Border"), CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+            var batteryGrid = new Grid { ClipToBounds = true,Background=DesktopTheme.B("Text") }; batteryGrid.Children.Add(flyoutBatteryFill); batteryGrid.Children.Add(flyoutBattery);
             var batteryShell = new StackPanel { Orientation = Orientation.Horizontal };
-            batteryShell.Children.Add(new Border { Width = 38, Height = 20, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Background = new SolidColorBrush(Color.FromRgb(48, 48, 48)), CornerRadius = new CornerRadius(5), Child = batteryGrid });
-            batteryShell.Children.Add(new Border { Width = 2, Height = 8, Background = Brushes.Gray, CornerRadius = new CornerRadius(0, 1, 1, 0), Margin = new Thickness(1, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            batteryShell.Children.Add(new Border { Width = 38, Height = 20, BorderBrush = DesktopTheme.B("Muted"), BorderThickness = new Thickness(1), Background = DesktopTheme.B("Raised"), CornerRadius = new CornerRadius(5), Child = batteryGrid });
+            batteryShell.Children.Add(new Border { Width = 2, Height = 8, Background = DesktopTheme.B("Muted"), CornerRadius = new CornerRadius(0, 1, 1, 0), Margin = new Thickness(1, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             flyoutBatteryBadge = new Border { Child = batteryShell, HorizontalAlignment = HorizontalAlignment.Right };
             var header = new DockPanel(); DockPanel.SetDock(flyoutBatteryBadge, Dock.Right); header.Children.Add(flyoutBatteryBadge); header.Children.Add(flyoutStatus);
             flyoutRate = new TextBlock { FontSize = 17, Margin = new Thickness(0, 6, 0, 15) };
             content.Children.Add(header); content.Children.Add(flyoutName); content.Children.Add(flyoutRate);
             compactPanel = new PlaybackPanel(SavePreferences, RetryPlayback, true); content.Children.Add(compactPanel.View);
-            flyoutUpdate = new TextBlock { FontSize = 11, Foreground = Brushes.Silver, TextWrapping = TextWrapping.Wrap, LineHeight = 17, Margin = new Thickness(2, 10, 2, 0), Visibility = Visibility.Collapsed };
+            flyoutUpdate = new TextBlock { FontSize = 11, Foreground = DesktopTheme.B("Muted"), TextWrapping = TextWrapping.Wrap, LineHeight = 17, Margin = new Thickness(2, 10, 2, 0), Visibility = Visibility.Collapsed };
             content.Children.Add(flyoutUpdate);
             var footer = new Grid { Margin = new Thickness(0, 16, 0, 0) };
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); footer.ColumnDefinitions.Add(new ColumnDefinition()); footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -395,7 +452,7 @@ internal sealed class DesktopCompanion : IDisposable {
             more.Click += (s, e) => { flyoutMenu.IsOpen = !flyoutMenu.IsOpen; };
             flyoutMenu.Closed += (s, e) => { if (!disposed && !flyout.IsActive) flyout.Hide(); };
             var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-            flyout.Content = new Border { CornerRadius = new CornerRadius(22), BorderBrush = new SolidColorBrush(Color.FromRgb(74, 74, 74)), BorderThickness = new Thickness(1), Background = new SolidColorBrush(Color.FromRgb(26, 26, 26)), Child = scroll };
+            flyout.Content = new Border { CornerRadius = new CornerRadius(22), BorderBrush = DesktopTheme.B("Border"), BorderThickness = new Thickness(1), Background = DesktopTheme.B("Window"), Child = scroll };
             flyout.Deactivated += (s, e) => { if (!disposed && flyout != null && !flyoutMenu.IsOpen) flyout.Hide(); };
             flyout.SizeChanged += (s, e) => PositionFlyout();
             flyout.PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) { flyout.Hide(); e.Handled = true; } };
@@ -423,33 +480,17 @@ internal sealed class DesktopCompanion : IDisposable {
         flyout.Top = Math.Max(flyoutArea.Top + 8, Math.Min(flyoutArea.Bottom - flyout.ActualHeight - 8, flyoutAnchor.Y - flyout.ActualHeight - 12));
     }
 
-    void Navigate(bool settings) {
-        var playback = (FrameworkElement)window.FindName("PlaybackPage");
-        var preferences = (FrameworkElement)window.FindName("SettingsPage");
-        var page = settings ? preferences : playback;
-        bool changed = page.Visibility != Visibility.Visible;
-        playback.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
-        preferences.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
-        ((Button)window.FindName("PlaybackTab")).Background = new SolidColorBrush(Color.FromRgb(settings ? (byte)29 : (byte)61,settings ? (byte)29 : (byte)61,settings ? (byte)29 : (byte)61));
-        ((Button)window.FindName("SettingsTab")).Background = new SolidColorBrush(Color.FromRgb(settings ? (byte)61 : (byte)29,settings ? (byte)61 : (byte)29,settings ? (byte)61 : (byte)29));
-        if (!changed) return;
-        page.BeginAnimation(UIElement.OpacityProperty, null); page.Opacity = 1;
-        var motion = new TranslateTransform(); page.RenderTransform = motion;
-        if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast && System.Windows.Input.InputManager.Current.MostRecentInputDevice is System.Windows.Input.MouseDevice) {
-            page.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(.65,1,TimeSpan.FromMilliseconds(160)) {FillBehavior=FillBehavior.Stop});
-            motion.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(6,0,TimeSpan.FromMilliseconds(180)) {EasingFunction=new CubicEase {EasingMode=EasingMode.EaseOut}, FillBehavior=FillBehavior.Stop});
-        }
-    }
+    void Navigate(bool settings) {DesktopShell.Navigate(window,settings);}
 
     void ShowCompatibility() {
         if (disposed || setupBusy()) return;
         Show();
-        OpenLdacDeviceSetup.Headset headset = null;
-        try { headset = OpenLdacDeviceSetup.BoundHeadset(); } catch (Exception) { }
+        EcifircasDeviceSetup.Headset headset = null;
+        try { headset = EcifircasDeviceSetup.BoundHeadset(); } catch (Exception) { }
         CompatibilityReport.Show(window, headset, battery, snapshot, controls);
     }
 
-    void Closing(object sender, System.ComponentModel.CancelEventArgs args) {
+    void Closing(object sender, System.ComponentModel.CancelEventArgs args) {if(DesktopShell.Demo)return;
         if (quitting || !installed() || args.Cancel) return;
         args.Cancel = true;
         window.Hide();
@@ -468,7 +509,7 @@ internal sealed class DesktopCompanion : IDisposable {
         Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true });
     }
 
-    async Task CheckUpdates(bool interactive) {
+    async Task CheckUpdates(bool interactive) { if(DesktopShell.Demo){updateMessage="Update checks are off in the interactive preview.";PaintUpdate();return;}
         if (checking || disposed) return;
         checking = true;
         if (interactive) { updateMessage = "Checking for updates…"; showDownloads = false; PaintUpdate(); }
@@ -478,7 +519,7 @@ internal sealed class DesktopCompanion : IDisposable {
             if (ReleaseUpdates.IsNewer(release, ReleaseVersion.Value)) {
                 updateMessage = release + " is available."; showDownloads = true;
                 if (!interactive) {
-                    tray.BalloonTipTitle = "serein update available";
+                    tray.BalloonTipTitle = "ecifircas update available";
                     tray.BalloonTipText = release + " is available. Open More options in the tray panel to check updates.";
                     tray.ShowBalloonTip(7000);
                 }
@@ -500,9 +541,9 @@ internal sealed class DesktopCompanion : IDisposable {
         ReleaseUpdates.ConfigureTransport();
         using (var handler = new HttpClientHandler { AllowAutoRedirect = false })
         using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 256 * 1024 }) {
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("serein/" + ReleaseVersion.Value);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("ecifircas/" + ReleaseVersion.Value);
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-            string text = await client.GetStringAsync("https://api.github.com/repos/jvnee/serein/releases/latest");
+            string text = await client.GetStringAsync("https://api.github.com/repos/jvnee/ecifircas/releases/latest");
             var json = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
             var release = json.Deserialize<System.Collections.Generic.Dictionary<string, object>>(text);
             object tag;
@@ -521,10 +562,10 @@ internal sealed class DesktopCompanion : IDisposable {
             await RefreshStatus();
             if (disposed) return;
             var dialog = new Window {
-                Title = "serein diagnostics", Owner = window, Width = 740, Height = 680,
+                Title = "ecifircas diagnostics", Owner = window, ShowInTaskbar=false, Width = 740, Height = 680,
                 Resources = window.Resources, FontFamily = window.FontFamily,
-                MinWidth = 600, MinHeight = 520, Background = new SolidColorBrush(Color.FromRgb(21, 21, 21)),
-                Foreground = Brushes.WhiteSmoke, WindowStartupLocation = WindowStartupLocation.CenterOwner
+                MinWidth = 600, MinHeight = 520, Background = DesktopTheme.B("Window"),
+                Foreground = DesktopTheme.B("Text"), WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
             dialog.SourceInitialized += (s, e) => BrandMotion.StyleCaption(dialog);
             var root = new DockPanel { Margin = new Thickness(28) };
@@ -535,7 +576,7 @@ internal sealed class DesktopCompanion : IDisposable {
             DockPanel.SetDock(actions, Dock.Bottom); root.Children.Add(actions);
             var content = new StackPanel();
             content.Children.Add(new TextBlock { Text = "Playback diagnostics", FontSize = 24, FontWeight = FontWeights.SemiBold });
-            content.Children.Add(new TextBlock { Text = "Read locally. Nothing is uploaded.", Foreground = Brushes.Silver, Margin = new Thickness(0, 7, 0, 22) });
+            content.Children.Add(new TextBlock { Text = "Read locally. Nothing is uploaded.", Foreground = DesktopTheme.B("Muted"), Margin = new Thickness(0, 7, 0, 22) });
             var overview = new Grid();
             overview.ColumnDefinitions.Add(new ColumnDefinition()); overview.ColumnDefinitions.Add(new ColumnDefinition());
             for (int i = 0; i < 3; i++) overview.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -543,15 +584,15 @@ internal sealed class DesktopCompanion : IDisposable {
             string[] labels = { "Measured codec payload", "Playback service", "Buffer interruptions", "Headphone battery", "Peak sender lateness", "Peak send duration" };
             for (int i = 0; i < fields.Length; i++) {
                 var cell = new StackPanel { Margin = new Thickness(0, 0, 18, 22) };
-                cell.Children.Add(new TextBlock { Text = labels[i], Foreground = Brushes.Silver, FontSize = 12 });
+                cell.Children.Add(new TextBlock { Text = labels[i], Foreground = DesktopTheme.B("Muted"), FontSize = 12 });
                 fields[i] = new TextBlock { FontSize = 18, Margin = new Thickness(0, 6, 0, 0) };
                 cell.Children.Add(fields[i]); Grid.SetRow(cell, i / 2); Grid.SetColumn(cell, i % 2); overview.Children.Add(cell);
             }
-            content.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)), BorderBrush = new SolidColorBrush(Color.FromRgb(52, 52, 52)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), Padding = new Thickness(22, 22, 4, 0), Child = overview });
-            content.Children.Add(new TextBlock { Text = "Three-second playback windows. These describe delivery timing, not Bluetooth signal strength. Radio signal and AFH remain managed by Windows.", Foreground = Brushes.Silver, FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 20, Margin = new Thickness(2, 16, 2, 14) });
+            content.Children.Add(new Border { Background = DesktopTheme.B("Surface"), BorderBrush = DesktopTheme.B("Selected"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), Padding = new Thickness(22, 22, 4, 0), Child = overview });
+            content.Children.Add(new TextBlock { Text = "Three-second playback windows. These describe delivery timing, not Bluetooth signal strength. Radio signal and AFH remain managed by Windows.", Foreground = DesktopTheme.B("Muted"), FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 20, Margin = new Thickness(2, 16, 2, 14) });
             var events = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Background = Brushes.Transparent,
-                Foreground = Brushes.WhiteSmoke, BorderThickness = new Thickness(0), FontFamily = new FontFamily("Consolas"), FontSize = 12, MaxHeight = 240 };
+                Foreground = DesktopTheme.B("Text"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Consolas"), FontSize = 12, MaxHeight = 240 };
             var disclosure = new Expander { Header = "Recent events", Content = events };
             content.Children.Add(disclosure);
             root.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -630,13 +671,13 @@ internal static class NativeDiagnostics {
     }
 
     internal static string Read(int? battery = null, bool? connected = null) {
-        var report = new StringBuilder("serein " + ReleaseVersion.Value + "\r\nNative Windows Bluetooth path\r\n\r\n");
-        try { using (var service = new ServiceController("OpenLDACNativeLab")) report.AppendLine("Playback service: " + service.Status); }
+        var report = new StringBuilder("ecifircas " + ReleaseVersion.Value + "\r\nNative Windows Bluetooth path\r\n\r\n");
+        try { using (var service = new ServiceController("EcifircasNativeLab")) report.AppendLine("Playback service: " + service.Status); }
         catch (InvalidOperationException) { report.AppendLine("Playback service: not installed"); }
         report.AppendLine("Codec preset: LDAC 990 kbps (configuration, not measured throughput)");
         var snapshot = PlaybackStatus.Read();
         DateTime now = DateTime.UtcNow;
-        report.AppendLine("Measured codec payload: " + (connected != false && snapshot.Current(now) ? snapshot.Rate(now) + " kbps (three-second average)" : "unavailable"));
+        report.AppendLine("Measured codec payload: " + (connected != false && snapshot.Current(now) ? snapshot.Rate(now) + " kbps (one-second average)" : "unavailable"));
         report.AppendLine("Headphone battery: " + (battery.HasValue ? battery.Value + "% (Windows report; device update frequency varies)" : "unavailable"));
         report.AppendLine("Pairing, link radio metrics and AFH: managed by Windows Bluetooth");
         report.AppendLine("HCI capture: not exposed by this native profile; this is a profile-level log");
@@ -647,12 +688,12 @@ internal static class NativeDiagnostics {
                 int found = 0, count = log.Entries.Count;
                 for (int i = count - 1; i >= Math.Max(0, count - 4000) && found < 40; i--) {
                     var entry = log.Entries[i];
-                    if (entry.Source != "OpenLDACNativeLab") continue;
+                    if (entry.Source != "EcifircasNativeLab") continue;
                     report.AppendLine(entry.TimeGenerated.ToUniversalTime().ToString("u") + " " + entry.EntryType);
                     foreach (string line in entry.ReplacementStrings) report.AppendLine(Redact(line));
                     found++;
                 }
-                if (found == 0) report.AppendLine("No recent serein events found.");
+                if (found == 0) report.AppendLine("No recent ecifircas events found.");
             }
         } catch (Exception error) { report.AppendLine("Could not read events: " + Redact(error.Message)); }
         report.AppendLine("\r\nReview the report before sharing it. No report is uploaded automatically.");

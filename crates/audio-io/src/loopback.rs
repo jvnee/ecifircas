@@ -1,6 +1,7 @@
 //! WASAPI loopback capture from a Windows render endpoint.
 
 use std::collections::VecDeque;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
@@ -8,16 +9,18 @@ use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT,
     AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SHAREMODE_SHARED,
-    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IMMDevice,
-    IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, eMultimedia,
-    eRender,
+    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient,
+    IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
+    WAVEFORMATEXTENSIBLE, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize,
 };
 use windows::core::{GUID, PCWSTR};
+use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 use crate::PcmFormat;
 
@@ -37,6 +40,25 @@ pub struct Loopback {
 }
 
 impl Loopback {
+    /// Wait for capture data with a bounded timeout so workers can check stop requests.
+    pub fn wait_for_data(&self, timeout: Duration) -> Result<(), String> {
+        let event = self
+            .endpoint
+            .capture_event
+            .as_ref()
+            .expect("loopback owns its capture notification");
+        let milliseconds = timeout
+            .min(Duration::from_millis(20))
+            .as_nanos()
+            .div_ceil(1_000_000) as u32;
+        match unsafe { WaitForSingleObject(event.as_raw_handle(), milliseconds) } {
+            WAIT_OBJECT_0 | WAIT_TIMEOUT => Ok(()),
+            _ => Err(format!(
+                "Wait for captured audio: {}",
+                std::io::Error::last_os_error()
+            )),
+        }
+    }
     pub fn capture_counts(&self) -> (u64, u64) {
         (self.captured_frames, self.discontinuities)
     }
@@ -71,7 +93,7 @@ impl Loopback {
     }
 
     pub fn start_converted(id: Option<&str>, rate: u32) -> Result<Self, String> {
-        if ![44_100, 48_000, 88_200, 96_000].contains(&rate)
+        if ![44_100, 48_000, 88_200, 96_000, 192_000].contains(&rate)
             || id.is_some_and(|id| id.is_empty() || id.contains('\0'))
         {
             return Err("Invalid capture format".into());
@@ -80,7 +102,15 @@ impl Loopback {
     }
 
     fn open(rates: &[u32], endpoint_id: Option<&str>, target: Option<u32>) -> Result<Self, String> {
-        let endpoint = audio_client(endpoint_id)?;
+        let mut endpoint = audio_client(endpoint_id)?;
+        let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        if event.is_null() {
+            return Err(format!(
+                "Create capture notification: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        endpoint.capture_event = Some(unsafe { OwnedHandle::from_raw_handle(event) });
         let format = mix_format(&endpoint.audio)?;
         let sample_rate = target.unwrap_or(format.base().nSamplesPerSec);
         let pcm = if target.is_some() {
@@ -97,13 +127,14 @@ impl Loopback {
             wBitsPerSample: 32,
             cbSize: 0,
         };
-        let flags = if target.is_some() {
-            AUDCLNT_STREAMFLAGS_LOOPBACK
-                | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
-                | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
-        } else {
-            AUDCLNT_STREAMFLAGS_LOOPBACK
-        };
+        let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+            | if target.is_some() {
+                AUDCLNT_STREAMFLAGS_LOOPBACK
+                    | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                    | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
+            } else {
+                AUDCLNT_STREAMFLAGS_LOOPBACK
+            };
         let volume = EndpointVolume::new(&endpoint.device);
         // The format remains allocated through shared-mode initialization.
         unsafe {
@@ -113,7 +144,7 @@ impl Loopback {
                     AUDCLNT_SHAREMODE_SHARED,
                     flags,
                     // Keep captured samples available through short scheduling
-                    // stalls. Normal producer polling still drains every few ms.
+                    // stalls. Active producers retain their existing hop cadence.
                     2_000_000,
                     0,
                     if target.is_some() {
@@ -128,6 +159,10 @@ impl Loopback {
                 .audio
                 .GetService()
                 .map_err(operation("Get WASAPI capture client"))?;
+            endpoint
+                .audio
+                .SetEventHandle(windows::Win32::Foundation::HANDLE(event))
+                .map_err(operation("Set WASAPI capture notification"))?;
             endpoint
                 .audio
                 .Start()
@@ -256,6 +291,8 @@ pub fn default_format() -> Result<String, String> {
 struct Endpoint {
     audio: IAudioClient,
     device: IMMDevice,
+    // Drop the client before its event, then release the COM apartment last.
+    capture_event: Option<OwnedHandle>,
     _apartment: ComApartment,
 }
 
@@ -285,6 +322,7 @@ fn audio_client(id: Option<&str>) -> Result<Endpoint, String> {
         Ok(Endpoint {
             audio,
             device: endpoint,
+            capture_event: None,
             _apartment: apartment,
         })
     }

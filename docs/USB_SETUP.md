@@ -1,11 +1,11 @@
 # USB playback
 
-These instructions cover the next desktop bundle, which is still being tested.
-For the current preview 4 download, use the [published USB guide](USB_FALLBACK.md).
+These instructions cover the preview 5 USB and desktop bundle. USB playback is
+experimental; check the supported-radio notes before taking over your adapter.
 
 Extract the whole desktop bundle first. Keep its folders together so the mode buttons can find both apps.
 
-1. Open `usb/serein.exe`.
+1. Open `usb/ecifircas.exe`.
 2. Open the gear, then **Connection**. Choose your physical Bluetooth adapter and headphones. Pair the headphones in Windows first if they are not listed. **First time with USB?** opens the same instructions inside the app.
 3. Disconnect the headphones in Windows Bluetooth. For your first USB connection, put them in pairing mode and choose **Pair and play**. Approve the Windows administrator prompt for playback setup. The app continues the selected action after installation; if you cancelled a prompt, retry **Pair and play**.
 4. Play music through your usual Windows audio output. Start with SBC's safe preset, or choose LDAC if your headphones support it.
@@ -13,6 +13,20 @@ Extract the whole desktop bundle first. Keep its folders together so the mode bu
 USB playback does not require the native test-signed drivers, Windows Test Mode, or disabling Secure Boot. It does need a supported Bluetooth controller and administrator approval to change that controller's driver. Some controllers need firmware initialization that this preview does not yet provide.
 
 The selected adapter belongs to ecifircas while USB playback runs. Other Bluetooth devices using that adapter will disconnect. Closing the window keeps playback in the tray. **Stop playback**, **Restore Windows Bluetooth**, or **Exit and stop USB playback** returns the adapter to Windows.
+
+## Audio playing through speakers too
+
+USB captures the selected Windows output, so a physical output can also play
+locally. For headphone-only listening, select a virtual output in Windows Sound
+before connecting USB playback. If capture is already running, use Reconnect
+after changing the output.
+
+The app includes **Use ecifircas virtual output** and **Restore previous
+output** under **Shortcuts & routing**. The ecifircas output is present only if its
+native audio endpoint was installed earlier. Other virtual outputs can be chosen
+in Windows Sound; USB mode does not itself require native test drivers.
+These buttons preserve the previous Windows output choices. They do not mute
+speakers or change application-specific output selections.
 
 ## Switching modes
 
@@ -34,7 +48,27 @@ For LDAC, choose serenecore or Sony AOSP in the playback controls. Both are incl
 
 CMF Buds Pro 2 and the Realtek `13D3:3558` onboard radio still need a physical test together. Their presence in the device list is not a playback pass. USB ANC/Ambient controls for these earbuds are not connected in this build; use the earbuds or Nothing X.
 
-If music is silent or breaks up, return to the safe preset and copy a compatibility report from Settings. Add the headphone model, the selected quality and what you heard. Review the report before sharing it. Keep the entire bundle when sending it to someone else; sending only `serein.exe` leaves out the playback engine and encoders.
+If music is silent or breaks up, return to the safe preset and copy a compatibility report from Settings. Add the headphone model, the selected quality and what you heard. Review the report before sharing it. Keep the entire bundle when sending it to someone else; sending only `ecifircas.exe` leaves out the playback engine and encoders.
 
 See [playback troubleshooting](TROUBLESHOOTING.md) for a short listening check and
 the information to include in a report.
+
+## Adapter check and recovery
+
+Connection settings show whether the selected controller is tested, experimental or not enabled for USB. A catalog entry allows a guarded setup attempt; it does not guarantee every firmware or headphone combination works. Unsupported controllers stay on their Windows driver.
+
+Use **Restore Windows Bluetooth** on the main playback page to stop USB audio and return the adapter to Windows. The same button retries an unfinished restoration.
+
+The bitrate display measures codec payload sent over a one-second window and refreshes while playback is active. It is not the source-file bitrate or a prediction of radio quality.
+
+## HFP Guard
+
+Settings → Audio & encoding includes HFP Guard for the headphone selected in
+Windows. USB takeover already prevents Windows call audio from using that
+adapter. Restore Windows Bluetooth before changing call profiles. Protection
+disables the headphone microphone, so choose another microphone in your chat
+app. Restore call audio reverses the profiles changed by ecifircas.
+
+See the [guard details](https://github.com/jvnee/ecifircas/blob/main/docs/HFP_GUARD.md)
+and [upgrade instructions](https://github.com/jvnee/ecifircas/blob/main/docs/UPGRADING.md)
+before replacing an older native installation.

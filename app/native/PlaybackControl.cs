@@ -24,7 +24,7 @@ internal sealed class PlaybackControlReply {
     internal PlaybackPreferences Preferences = new PlaybackPreferences();
 }
 internal static class PlaybackControlClient {
-    const string Pipe = @"\\.\pipe\OpenLDAC.Playback.v4";
+    const string Pipe = @"\\.\pipe\Ecifircas.Playback.v4";
     internal static ulong DeviceKey(string identity) {
         string address = HeadphoneBattery.Address(identity);
         if (address == null || address == "000000000000" || address == "FFFFFFFFFFFF") return 0;
@@ -33,22 +33,22 @@ internal static class PlaybackControlClient {
         return Math.Max(1UL, hash);
     }
     internal static byte[] Encode(byte command, ulong key, PlaybackPreferences settings) {
-        if (command > 2 || (command != 0 && key == 0) || settings.Mode > 3 || settings.Latency > 2 || settings.Depth > 3 || settings.Rate > 4 || settings.Comparison > 2 || settings.Codec > 7 || settings.Bitpool == 1 || settings.Bitpool > 250) throw new ArgumentException("Invalid playback preference.");
-        var request = new byte[24]; Encoding.ASCII.GetBytes("OLDC").CopyTo(request, 0); request[4] = 7; request[5] = command;
+        if (command > 2 || (command != 0 && key == 0) || settings.Mode > 3 || settings.Latency > 2 || settings.Depth > 3 || settings.Rate > 5 || (settings.Rate == 5 && settings.Codec != 7) || settings.Comparison > 2 || settings.Codec > 7 || settings.Bitpool == 1 || settings.Bitpool > 250) throw new ArgumentException("Invalid playback preference.");
+        var request = new byte[24]; Encoding.ASCII.GetBytes("OLDC").CopyTo(request, 0); request[4] = settings.Rate == 5 ? (byte)8 : (byte)7; request[5] = command;
         if (command == 1) { request[6] = settings.Mode; request[7] = settings.Latency; request[8] = settings.Enabled ? (byte)1 : (byte)0; request[9] = settings.Depth; request[10] = settings.Rate; request[11] = settings.Comparison; request[12] = settings.Codec; }
         if (command == 1) { request[13] = settings.Bitpool; request[14] = settings.SbcOverride ? (byte)1 : (byte)0; }
         BitConverter.GetBytes(key).CopyTo(request, 16); return request;
     }
     internal static PlaybackControlReply Decode(byte[] bytes, ulong expectedKey) {
-        if (bytes == null || bytes.Length != 32 || Encoding.ASCII.GetString(bytes, 0, 4) != "OLDR" || (bytes[4] != 4 && bytes[4] != 5 && bytes[4] != 6 && bytes[4] != 7) || bytes[5] > 4 || bytes[6] > 3 || bytes[7] > 2 || bytes[8] > 1 || bytes[9] < 1 || bytes[9] > 3 || bytes[10] > 4 || bytes[11] > 3 || bytes[12] > 3 || bytes[13] > 4) return Unavailable("The playback service returned an unsupported response.");
-        if (bytes[14] > 2 || bytes[15] > (bytes[4] == 7 ? 7 : bytes[4] == 6 ? 6 : bytes[4] == 5 ? 5 : 3)) return Unavailable("Unsupported playback response.");
+        if (bytes == null || bytes.Length != 32 || Encoding.ASCII.GetString(bytes, 0, 4) != "OLDR" || (bytes[4] != 4 && bytes[4] != 5 && bytes[4] != 6 && bytes[4] != 7 && bytes[4] != 8) || bytes[5] > 4 || bytes[6] > 3 || bytes[7] > 2 || bytes[8] > 1 || bytes[9] < 1 || bytes[9] > 3 || bytes[10] > 4 || bytes[11] > 3 || bytes[12] > 3 || bytes[13] > (bytes[4] >= 8 && bytes[15] == 7 ? 5 : 4)) return Unavailable("The playback service returned an unsupported response.");
+        if (bytes[14] > 2 || bytes[15] > (bytes[4] >= 7 ? 7 : bytes[4] == 6 ? 6 : bytes[4] == 5 ? 5 : 3)) return Unavailable("Unsupported playback response.");
         if (bytes[28] == 1 || bytes[28] > 250 || bytes[29] > 1) return Unavailable("Unsupported SBC response.");
         for (int i = 30; i < 32; i++) if (bytes[i] != 0) return Unavailable("Unsupported playback response.");
         ulong key = BitConverter.ToUInt64(bytes, 16);
         if (bytes[5] == 4 || key == 0) return Unavailable("Playback settings load when the configured headphones become available.");
         if (key == 0 || (expectedKey != 0 && key != expectedKey) || bytes[5] == 3) return Unavailable("The selected headphones changed. Refresh the device before changing settings.");
         if (bytes[5] != 0) return Unavailable(bytes[5] == 2 ? "Could not save the settings. No changes were applied." : "Playback controls are not ready yet.");
-        return new PlaybackControlReply { Available = true, MaximumCodec = bytes[4] == 7 ? (byte)7 : bytes[4] == 6 ? (byte)6 : bytes[4] == 5 ? (byte)5 : (byte)3, Key = key, Revision = BitConverter.ToUInt32(bytes, 24), EffectiveQuality = bytes[9], Phase = bytes[10], Reason = bytes[11], Preferences = new PlaybackPreferences { Mode = bytes[6], Latency = bytes[7], Enabled = bytes[8] != 0, Depth = bytes[12], Rate = bytes[13], Comparison = bytes[14], Codec = bytes[15], Bitpool = bytes[28], SbcOverride = bytes[29] != 0 } };
+        return new PlaybackControlReply { Available = true, MaximumCodec = bytes[4] >= 7 ? (byte)7 : bytes[4] == 6 ? (byte)6 : bytes[4] == 5 ? (byte)5 : (byte)3, Key = key, Revision = BitConverter.ToUInt32(bytes, 24), EffectiveQuality = bytes[9], Phase = bytes[10], Reason = bytes[11], Preferences = new PlaybackPreferences { Mode = bytes[6], Latency = bytes[7], Enabled = bytes[8] != 0, Depth = bytes[12], Rate = bytes[13], Comparison = bytes[14], Codec = bytes[15], Bitpool = bytes[28], SbcOverride = bytes[29] != 0 } };
     }
     internal static Task<PlaybackControlReply> Exchange(byte command, ulong key, PlaybackPreferences settings) {
         return Task.Run(() => {
@@ -97,7 +97,7 @@ internal static class PlaybackControlClient {
                 Buffer.BlockCopy(part, 0, reply, offset, (int)read); offset += (int)read;
             }
             if (NeedsLegacyProtocol(request,reply)) {
-                byte next = (byte)(request[4]-1);
+                byte next = (byte)(request[4]-1); if (request[10] == 5) return Unavailable("Update the playback service to use LHDC at 192 kHz.");
                 if (request[12] > (next==6 ? 6 : next==5 ? 5 : 3)) return Unavailable("Install the updated playback service to use the selected encoder or codec.");
                 request[4] = next;
                 handle.Dispose(); // The single-instance server waits for the old client to close.
@@ -106,11 +106,11 @@ internal static class PlaybackControlClient {
             return Decode(reply, key);
         }
     }
-    static uint ServiceProcessId() {
+    internal static uint ServiceProcessId() {
         IntPtr manager = OpenSCManagerW(null, null, 1);
         if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
         try {
-            IntPtr service = OpenServiceW(manager, "OpenLDACNativeLab", 4);
+            IntPtr service = OpenServiceW(manager, "EcifircasNativeLab", 4);
             if (service == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
             try {
                 ServiceStatus status; uint needed;

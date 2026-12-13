@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string] $Payload)
 $ErrorActionPreference='Stop'
-$root=Join-Path ([IO.Path]::GetTempPath()) ('openldac-check-'+[Guid]::NewGuid().ToString('N'))
+$root=Join-Path ([IO.Path]::GetTempPath()) ('ecifircas-check-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
     Expand-Archive -LiteralPath $Payload -DestinationPath $root
@@ -21,5 +21,5 @@ try {
     'Package hashes, PowerShell parsing, and corrupt-payload rejection passed. No drivers or certificates were changed.'
 } finally {
     $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
-    if ([IO.Path]::GetFullPath($root).StartsWith($temp,[StringComparison]::OrdinalIgnoreCase) -and (Split-Path $root -Leaf) -like 'openldac-check-*') { Remove-Item -LiteralPath $root -Recurse -Force }
+    if ([IO.Path]::GetFullPath($root).StartsWith($temp,[StringComparison]::OrdinalIgnoreCase) -and (Split-Path $root -Leaf) -like 'ecifircas-check-*') { Remove-Item -LiteralPath $root -Recurse -Force }
 }

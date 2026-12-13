@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$DecoderDirectory,[string]$Zig=$env:OPENLDAC_ZIG)
+param([Parameter(Mandatory)][string]$DecoderDirectory,[string]$Zig=$env:ECIFIRCAS_ZIG)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(-not $Zig){$Zig=(Get-Command zig.exe -ErrorAction Stop).Source}
@@ -13,7 +13,7 @@ $oldGlobal=$env:ZIG_GLOBAL_CACHE_DIR;$oldLocal=$env:ZIG_LOCAL_CACHE_DIR
 try{
     $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root 'target/zig-sony-global'
     $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root 'target/zig-lhdc-check'
-    & $Zig cc -O2 -DLHDC_HOST_BUILD -DLHDCV5_MAX_SAMPLE_RATE=48000 "-I$source/include" "-I$source/src" "-I$decoder" @sources (Join-Path $root 'tools/check-lhdc-v5.c') -o $output
+    & $Zig cc -O2 -DLHDC_HOST_BUILD -DLHDCV5_MAX_SAMPLE_RATE=192000 "-I$source/include" "-I$source/src" "-I$decoder" @sources (Join-Path $root 'tools/check-lhdc-v5.c') -o $output
     if($LASTEXITCODE){throw 'LHDC V5 independent decoder fixture could not compile.'}
     & $output
     if($LASTEXITCODE){throw 'LHDC V5 independent decode check failed.'}

@@ -43,7 +43,7 @@ impl SonyLdacEncoder {
         };
         let path = std::env::current_exe()
             .map_err(|e| e.to_string())?
-            .with_file_name("serein-sony-ldac.dll");
+            .with_file_name("ecifircas-sony-ldac.dll");
         let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
         let module = unsafe {
             LoadLibraryExW(
@@ -53,21 +53,21 @@ impl SonyLdacEncoder {
             )
         };
         if module.is_null() {
-            return Err("Could not load the bundled serein-sony-ldac.dll encoder.".into());
+            return Err("Could not load the bundled ecifircas-sony-ldac.dll encoder.".into());
         }
         let library = Library(module);
         // The adapter owns a fixed C ABI, and this object keeps its module alive.
         unsafe {
-            let abi = GetProcAddress(module, c"serein_ldac_abi".as_ptr().cast())
+            let abi = GetProcAddress(module, c"ecifircas_ldac_abi".as_ptr().cast())
                 .ok_or("Invalid Sony LDAC encoder ABI.")?;
             if std::mem::transmute::<Procedure, Abi>(abi)() != 1 {
                 return Err("Unsupported Sony LDAC encoder ABI.".into());
             }
-            let create = GetProcAddress(module, c"serein_ldac_create".as_ptr().cast())
+            let create = GetProcAddress(module, c"ecifircas_ldac_create".as_ptr().cast())
                 .ok_or("Missing Sony LDAC create procedure.")?;
-            let destroy = GetProcAddress(module, c"serein_ldac_destroy".as_ptr().cast())
+            let destroy = GetProcAddress(module, c"ecifircas_ldac_destroy".as_ptr().cast())
                 .ok_or("Missing Sony LDAC destroy procedure.")?;
-            let encode = GetProcAddress(module, c"serein_ldac_encode".as_ptr().cast())
+            let encode = GetProcAddress(module, c"ecifircas_ldac_encode".as_ptr().cast())
                 .ok_or("Missing Sony LDAC encode procedure.")?;
             let context = NonNull::new(std::mem::transmute::<Procedure, Create>(create)(
                 rate as i32,

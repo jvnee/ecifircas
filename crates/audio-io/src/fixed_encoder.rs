@@ -65,15 +65,15 @@ pub struct SbcEncoder {
 
 impl SbcEncoder {
     pub fn new(config: SbcConfig) -> Result<Self, String> {
-        let library = Library::load("openldac-sbc.dll")?;
+        let library = Library::load("ecifircas-sbc.dll")?;
         let module = library.0;
         // These symbols are defined by the bundled C wrapper. The module lives through their use.
         unsafe {
-            let create = GetProcAddress(module, c"openldac_sbc_create".as_ptr().cast())
+            let create = GetProcAddress(module, c"ecifircas_sbc_create".as_ptr().cast())
                 .ok_or("Invalid SBC encoder bundle.")?;
-            let destroy = GetProcAddress(module, c"openldac_sbc_destroy".as_ptr().cast())
+            let destroy = GetProcAddress(module, c"ecifircas_sbc_destroy".as_ptr().cast())
                 .ok_or("Invalid SBC encoder bundle.")?;
-            let encode = GetProcAddress(module, c"openldac_sbc_encode_v2".as_ptr().cast())
+            let encode = GetProcAddress(module, c"ecifircas_sbc_encode_v2".as_ptr().cast())
                 .ok_or("Invalid SBC encoder bundle.")?;
             let create = std::mem::transmute::<Procedure, Create>(create);
             Ok(Self {
@@ -131,6 +131,10 @@ impl SbcEncoder {
 }
 
 pub enum FixedEncoder {
+    Aac(
+        crate::fdk_aac_encoder::FdkAacEncoder,
+        bt_avdtp::aac::AacConfig,
+    ),
     Sbc(SbcEncoder),
     Aptx(AptxEncoder),
     Opus(OpusEncoder),
@@ -138,6 +142,35 @@ pub enum FixedEncoder {
 }
 
 impl FixedEncoder {
+    /// Rebuild only after a peer-confirmed AAC media limit changes. Construct
+    /// the replacement first so a failed update preserves the current encoder.
+    pub fn update_aac_mtu(&mut self, codec: &mut FixedCodec, mtu: u16) -> Result<bool, String> {
+        let FixedCodec::Aac {
+            config,
+            mtu: previous,
+        } = *codec
+        else {
+            return Ok(false);
+        };
+        if previous == mtu {
+            return Ok(false);
+        }
+        if !matches!(self,Self::Aac(_,current) if *current==config) {
+            return Err("AAC transport and encoder configuration disagree".into());
+        }
+        let next = FixedCodec::Aac { config, mtu };
+        let encoder = Self::new(next)?;
+        *self = encoder;
+        *codec = next;
+        Ok(true)
+    }
+    /// The AAC receiver ceiling may exceed the actual packet-limited encoder.
+    pub fn actual_aac_bitrate(&self) -> Option<u32> {
+        match self {
+            Self::Aac(encoder, _) => Some(encoder.bitrate()),
+            _ => None,
+        }
+    }
     pub fn set_sbc_config(&mut self, config: SbcConfig) {
         if let Self::Sbc(encoder) = self {
             encoder.config = config;
@@ -145,6 +178,10 @@ impl FixedEncoder {
     }
     pub fn new(codec: FixedCodec) -> Result<Self, String> {
         match codec {
+            FixedCodec::Aac { config, mtu } => {
+                crate::fdk_aac_encoder::FdkAacEncoder::new(config.bitrate(), mtu)
+                    .map(|encoder| Self::Aac(encoder, config))
+            }
             FixedCodec::Sbc(config) => SbcEncoder::new(config).map(Self::Sbc),
             FixedCodec::Aptx { hd } => AptxEncoder::new(hd).map(Self::Aptx),
             FixedCodec::Opus(_) => OpusEncoder::new().map(Self::Opus),
@@ -161,6 +198,16 @@ impl FixedEncoder {
         output: &mut Vec<u8>,
     ) -> Result<(), String> {
         match self {
+            Self::Aac(encoder, config) => {
+                for raw in encoder.encode(left, right)? {
+                    if encoder.outputs_latm() {
+                        output.extend(raw);
+                    } else {
+                        output.extend(config.latm(&raw).map_err(|_| "Invalid AAC LATM element")?);
+                    }
+                }
+                Ok(())
+            }
             Self::Sbc(encoder) => encoder.append(left, right, output),
             Self::Aptx(encoder) => encoder.append(
                 left.try_into().map_err(|_| "Invalid aptX PCM size")?,
@@ -184,14 +231,14 @@ pub struct OpusEncoder {
 
 impl OpusEncoder {
     fn new() -> Result<Self, String> {
-        let library = Library::load("openldac-opus.dll")?;
-        // Function signatures are fixed by vendor/opus/openldac.c; keep the DLL alive.
+        let library = Library::load("ecifircas-opus.dll")?;
+        // Function signatures are fixed by vendor/opus/ecifircas.c; keep the DLL alive.
         unsafe {
-            let create = GetProcAddress(library.0, c"openldac_opus_create".as_ptr().cast())
+            let create = GetProcAddress(library.0, c"ecifircas_opus_create".as_ptr().cast())
                 .ok_or("Invalid Opus encoder bundle")?;
-            let destroy = GetProcAddress(library.0, c"openldac_opus_destroy".as_ptr().cast())
+            let destroy = GetProcAddress(library.0, c"ecifircas_opus_destroy".as_ptr().cast())
                 .ok_or("Invalid Opus encoder bundle")?;
-            let encode = GetProcAddress(library.0, c"openldac_opus_encode".as_ptr().cast())
+            let encode = GetProcAddress(library.0, c"ecifircas_opus_encode".as_ptr().cast())
                 .ok_or("Invalid Opus encoder bundle")?;
             let create = std::mem::transmute::<Procedure, Create>(create);
             Ok(Self {
@@ -254,7 +301,7 @@ pub struct AptxEncoder {
 
 impl AptxEncoder {
     fn new(hd: bool) -> Result<Self, String> {
-        let library = Library::load("openldac-aptx.dll")?;
+        let library = Library::load("ecifircas-aptx.dll")?;
         // Resolve the stable libfreeaptx C ABI from the module held by this encoder.
         unsafe {
             let create = GetProcAddress(library.0, c"aptx_init".as_ptr().cast())

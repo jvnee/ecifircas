@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Check','Install','Remove')][string] $Action = 'Check',
+    [ValidateSet('Check','Install','Remove','SuspendNative','ResumeNative')][string] $Action = 'Check',
     [switch] $AcceptTestCertificate,
     [string] $HeadsetToken
 )
@@ -10,24 +10,27 @@ $env:PSModulePath = Join-Path $PSHOME 'Modules'
 if ($Action -ne 'Check' -and -not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run setup as administrator to install or remove playback.'
 }
-$serviceName = 'OpenLDACNativeLab'
+if($Action -eq 'Install' -and (Get-Service -Name 'OpenLDACNativeLab' -ErrorAction SilentlyContinue)) {
+    throw 'An earlier native playback installation is present. Remove native playback with its original installer and restart Windows before installing ecifircas. This preserves its driver and certificate recovery records.'
+}
+$serviceName = 'EcifircasNativeLab'
 $sinkPrefix = 'BTHENUM\{0000110B-0000-1000-8000-00805F9B34FB}'
-$rootHardware = 'ROOT\OPENLDACRENDER'
+$rootHardware = 'ROOT\ECIFIRCASRENDER'
 $operationLock = $null
 $lockAcquired = $false
 try {
 if ($Action -ne 'Check') {
-    $operationLock = [Threading.Mutex]::new($false,'Global\OpenLDAC-UsbDriver')
+    $operationLock = [Threading.Mutex]::new($false,'Global\Ecifircas-UsbDriver')
     try { $lockAcquired = $operationLock.WaitOne(0) }
     catch [Threading.AbandonedMutexException] { $lockAcquired = $true }
-    if (-not $lockAcquired) { throw 'Another serein setup or USB playback session is running.' }
+    if (-not $lockAcquired) { throw 'Another ecifircas setup or USB playback session is running.' }
 }
 $recoveryPath = $null
 $trustRecord = @{ Added = @(); PendingRestore = $false }
 function Save-NativeRecovery {
     $temporary = $recoveryPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     [IO.File]::WriteAllText($temporary, ($trustRecord | ConvertTo-Json -Depth 5 -Compress))
-    if ([IO.File]::Exists($recoveryPath)) { [IO.File]::Replace($temporary,$recoveryPath,$null) }
+    if ([IO.File]::Exists($recoveryPath)) { [IO.File]::Replace($temporary,$recoveryPath,[NullString]::Value) }
     else { [IO.File]::Move($temporary,$recoveryPath) }
 }
 function Read-NativeBoot {
@@ -35,7 +38,7 @@ function Read-NativeBoot {
     catch { return $null }
 }
 if ($Action -ne 'Check') {
-    $recoveryRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'OpenLDAC'
+    $recoveryRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Ecifircas'
     $admins = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
     $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
     if (-not [IO.Directory]::Exists($recoveryRoot)) {
@@ -70,7 +73,7 @@ foreach ($entry in $manifest.files) {
     }
 }
 Add-Type -Path (Join-Path $PSScriptRoot 'DeviceSetup.cs')
-$available = @([OpenLdacDeviceSetup]::Headsets())
+$available = @([EcifircasDeviceSetup]::Headsets())
 $selected = $null
 if ($HeadsetToken) {
     if ($HeadsetToken -notmatch '^[A-Za-z0-9+/=]{1,4096}$') { throw 'Invalid headset selection.' }
@@ -78,34 +81,43 @@ if ($HeadsetToken) {
     $selected = $available | Where-Object Instance -eq $instance | Select-Object -First 1
     if (-not $selected) { throw 'The selected headset is no longer available. Refresh the device list.' }
 }
-$profiles = @(Get-PnpDevice | Where-Object { $_.InstanceId.StartsWith($sinkPrefix,[StringComparison]::OrdinalIgnoreCase) })
-$roots = @(Get-PnpDevice | Where-Object { $_.InstanceId -like 'ROOT\*' } | Where-Object {
-    $ids = Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_HardwareIds -ErrorAction SilentlyContinue
-    $ids.Data -contains $rootHardware
-})
+$profiles=@();$roots=@()
+if($Action -in 'SuspendNative','ResumeNative'){
+    $profiles=@($available|ForEach-Object {[pscustomobject]@{InstanceId=$_.Instance}})
+}else{
+    $profiles = @(Get-PnpDevice | Where-Object { $_.InstanceId.StartsWith($sinkPrefix,[StringComparison]::OrdinalIgnoreCase) })
+    $roots = @(Get-PnpDevice | Where-Object { $_.InstanceId -like 'ROOT\*' } | Where-Object {
+        $ids = Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_HardwareIds -ErrorAction SilentlyContinue
+        $ids.Data -contains $rootHardware
+    })
+}
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 if ($Action -eq 'Check') {
-    [pscustomobject]@{ Package=$manifest.version; TestSigning=[OpenLdacDeviceSetup]::TestSigningEnabled(); HeadsetProfiles=$profiles.Count; RenderDevices=$roots.Count; ServiceInstalled=[bool]$existing } | Format-List
+    [pscustomobject]@{ Package=$manifest.version; TestSigning=[EcifircasDeviceSetup]::TestSigningEnabled(); HeadsetProfiles=$profiles.Count; RenderDevices=$roots.Count; ServiceInstalled=[bool]$existing } | Format-List
+    return
+}
+if ($Action -in 'SuspendNative','ResumeNative') {
+    & (Join-Path $PSScriptRoot 'PlaybackMode.ps1') -Action $Action
     return
 }
 if ($Action -eq 'Remove') {
     $failures = [Collections.Generic.List[string]]::new()
     try { & (Join-Path $PSScriptRoot 'install-lab-service.ps1') -Remove }
     catch { $failures.Add("Service cleanup: $_") }
-    $bound = @($profiles | Where-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data -eq 'OpenLdacProfileProbe' })
+    $bound = @($profiles | Where-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data -eq 'EcifircasProfileProbe' })
     foreach ($device in $bound) {
         try {
             if ($available.Instance -notcontains $device.InstanceId) { throw 'Reconnect the adapter and headset before restoring this retained device entry.' }
             $original = Join-Path $env:windir 'INF/microsoft_bluetooth_a2dp_src.inf'
             if (-not (Test-Path -LiteralPath $original)) { throw 'The original Microsoft A2DP driver is missing. Use Device Manager to restore the headset driver.' }
-            $needsRestart = [OpenLdacDeviceSetup]::BindHeadset($device.InstanceId,$original)
+            $needsRestart = [EcifircasDeviceSetup]::BindHeadset($device.InstanceId,$original)
             $service = (Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName DEVPKEY_Device_Service).Data
             $inf = (Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName DEVPKEY_Device_DriverInfPath).Data
-            if ($needsRestart -or $inf -ine 'microsoft_bluetooth_a2dp_src.inf' -or $service -eq 'OpenLdacProfileProbe') { throw 'Windows has not verified this headset restore yet. Restart and retry removal.' }
+            if ($needsRestart -or $inf -ine 'microsoft_bluetooth_a2dp_src.inf' -or $service -eq 'EcifircasProfileProbe') { throw 'Windows has not verified this headset restore yet. Restart and retry removal.' }
         } catch { $failures.Add("Headset recovery: $_") }
     }
     foreach ($device in $roots) {
-        try { [OpenLdacDeviceSetup]::RemoveRender($device.InstanceId) }
+        try { [EcifircasDeviceSetup]::RemoveRender($device.InstanceId) }
         catch { $failures.Add("Audio output removal: $_") }
     }
     if ($trustRecord.PendingRestore) {
@@ -115,9 +127,9 @@ if ($Action -eq 'Remove') {
         } catch { $failures.Add("Recorded headset recovery: $_") }
     }
     if ($failures.Count) { throw ("Recovery is incomplete. Reconnect the adapter and retry removal. " + ($failures -join ' ')) }
-    if ($recoveryPath) { $trustRecord.PendingRestore = $false; Save-NativeRecovery }
+    if ($recoveryPath) { $trustRecord.PendingRestore = $false; $trustRecord.Remove('UsbMode'); Save-NativeRecovery }
     $boot = Read-NativeBoot
-    $loaded = @(Get-Service -Name 'OpenLdacProfileProbe','OpenLdacRender' -ErrorAction SilentlyContinue | Where-Object Status -ne 'Stopped')
+    $loaded = @(Get-Service -Name 'EcifircasProfileProbe','EcifircasRender' -ErrorAction SilentlyContinue | Where-Object Status -ne 'Stopped')
     if ($recoveryPath -and $boot -and $trustRecord.DriverBoot -and $trustRecord.DriverBoot -ne $boot -and $loaded.Count -eq 0) {
         foreach ($entry in @($trustRecord.Added)) {
             if ($entry.Store -notin 'Root','TrustedPublisher' -or $entry.Thumbprint -notmatch '^[A-Fa-f0-9]{40}$') { throw 'Invalid recorded certificate ownership.' }
@@ -131,29 +143,29 @@ if ($Action -eq 'Remove') {
         }
     }
     # Test certificates and staged packages stay available until reboot unloads the drivers.
-    'serein playback was removed and the Microsoft headset driver restored. Restart Windows.'
+    'ecifircas playback was removed and the Microsoft headset driver restored. Restart Windows.'
     return
 }
 if (-not $AcceptTestCertificate) { throw 'Installation requires consent to trust the bundled test certificates.' }
 if (-not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess) { throw 'This preview requires x64 Windows.' }
-if (-not [OpenLdacDeviceSetup]::TestSigningEnabled()) { throw 'Enable Windows Test Mode and restart before installing this preview. See the setup guide.' }
+if (-not [EcifircasDeviceSetup]::TestSigningEnabled()) { throw 'Enable Windows Test Mode and restart before installing this preview. See the setup guide.' }
 if (-not $selected) { throw 'Select a paired Bluetooth audio device first.' }
-if (@($profiles | Where-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data -eq 'OpenLdacProfileProbe' }).Count -gt 0) { throw 'A serein profile is already bound. Remove the previous installation first.' }
-if ($existing) { throw 'serein native playback is already installed. Remove it with this installer before installing a new version.' }
-if ($roots.Count -gt 1) { throw 'Multiple serein audio devices exist. Remove the old installation before continuing.' }
+if (@($profiles | Where-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data -eq 'EcifircasProfileProbe' }).Count -gt 0) { throw 'A ecifircas profile is already bound. Remove the previous installation first.' }
+if ($existing) { throw 'ecifircas native playback is already installed. Remove it with this installer before installing a new version.' }
+if ($roots.Count -gt 1) { throw 'Multiple ecifircas audio devices exist. Remove the old installation before continuing.' }
 # Check both directions before adding trust or changing a device binding.
 $originalInf = (Get-PnpDeviceProperty -InstanceId $selected.Instance -KeyName DEVPKEY_Device_DriverInfPath).Data
 if ($originalInf -ine 'microsoft_bluetooth_a2dp_src.inf') {
     throw 'Restore the Microsoft A2DP driver for this headset before installing native playback.'
 }
-[void][OpenLdacDeviceSetup]::InspectHeadsetDriver($selected.Instance,(Join-Path $PSScriptRoot 'OpenLdacProfileProbe/OpenLdacProfileProbe.inf'))
-[void][OpenLdacDeviceSetup]::InspectHeadsetDriver($selected.Instance,(Join-Path $env:windir 'INF/microsoft_bluetooth_a2dp_src.inf'))
+[void][EcifircasDeviceSetup]::InspectHeadsetDriver($selected.Instance,(Join-Path $PSScriptRoot 'EcifircasProfileProbe/EcifircasProfileProbe.inf'))
+[void][EcifircasDeviceSetup]::InspectHeadsetDriver($selected.Instance,(Join-Path $env:windir 'INF/microsoft_bluetooth_a2dp_src.inf'))
 $reboot = $false
 $createdRoot = $false
 $boundProfile = $false
 $addedTrust = [Collections.Generic.List[object]]::new()
 try {
-    foreach ($name in 'OpenLdacProfileProbe','OpenLdacRender') {
+    foreach ($name in 'EcifircasProfileProbe','EcifircasRender') {
         $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $PSScriptRoot "$name/test.cer"))
         foreach ($storeName in 'Root','TrustedPublisher') {
             $store = [Security.Cryptography.X509Certificates.X509Store]::new($storeName,'LocalMachine')
@@ -173,24 +185,24 @@ try {
     $trustRecord.Instance = $selected.Instance
     $trustRecord.OriginalInf = $originalInf
     Save-NativeRecovery
-    if ($roots.Count -eq 0) { [void][OpenLdacDeviceSetup]::CreateRender(); $createdRoot=$true }
-    $reboot = [OpenLdacDeviceSetup]::Bind($rootHardware,(Join-Path $PSScriptRoot 'OpenLdacRender/OpenLdacRender.inf')) -or $reboot
+    if ($roots.Count -eq 0) { [void][EcifircasDeviceSetup]::CreateRender(); $createdRoot=$true }
+    $reboot = [EcifircasDeviceSetup]::Bind($rootHardware,(Join-Path $PSScriptRoot 'EcifircasRender/EcifircasRender.inf')) -or $reboot
     $boundProfile=$true
-    $reboot = [OpenLdacDeviceSetup]::BindHeadset($selected.Instance,(Join-Path $PSScriptRoot 'OpenLdacProfileProbe/OpenLdacProfileProbe.inf')) -or $reboot
+    $reboot = [EcifircasDeviceSetup]::BindHeadset($selected.Instance,(Join-Path $PSScriptRoot 'EcifircasProfileProbe/EcifircasProfileProbe.inf')) -or $reboot
     $endpoint=$null
     for ($attempt=0; $attempt -lt 20; $attempt++) {
-        $endpoint = Get-PnpDevice -PresentOnly -Class AudioEndpoint | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match ' \((serein|OpenLDAC) Audio\)$' } | Select-Object -First 1
+        $endpoint = Get-PnpDevice -PresentOnly -Class AudioEndpoint | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match ' \((ecifircas|Ecifircas) Audio\)$' } | Select-Object -First 1
         if ($endpoint) { break }
         Start-Sleep -Milliseconds 500
     }
-    if (-not $endpoint) { throw 'Windows has not created the serein audio output. Restart Windows, then try setup again.' }
+    if (-not $endpoint) { throw 'Windows has not created the ecifircas audio output. Restart Windows, then try setup again.' }
     $id=$endpoint.InstanceId.Substring('SWD\MMDEVAPI\'.Length)
     & (Join-Path $PSScriptRoot 'install-lab-service.ps1') -EndpointId $id
-    foreach ($name in 'OpenLdacProfileProbe','OpenLdacRender') {
+    foreach ($name in 'EcifircasProfileProbe','EcifircasRender') {
         Set-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -Name Start -Value 3
     }
     Start-Service $serviceName
-    'Installed. Choose Headphones (serein Audio) in Windows Sound. The service starts automatically with Windows.'
+    'Installed. Choose Headphones (ecifircas Audio) in Windows Sound. The service starts automatically with Windows.'
     if ($reboot) { 'Windows also requested a restart.' }
 } catch {
     $failure=$_
@@ -198,11 +210,11 @@ try {
         try { & (Join-Path $PSScriptRoot 'install-lab-service.ps1') -Remove } catch { Write-Warning $_ }
     }
     if ($boundProfile) {
-        try { [void][OpenLdacDeviceSetup]::BindHeadset($selected.Instance,(Join-Path $env:windir 'INF/microsoft_bluetooth_a2dp_src.inf')) } catch { Write-Warning $_ }
+        try { [void][EcifircasDeviceSetup]::BindHeadset($selected.Instance,(Join-Path $env:windir 'INF/microsoft_bluetooth_a2dp_src.inf')) } catch { Write-Warning $_ }
     }
     if ($createdRoot) {
-        foreach ($device in @(Get-PnpDevice -PresentOnly | Where-Object { $_.FriendlyName -in @('serein Audio','OpenLDAC Audio') -and $_.InstanceId -like 'ROOT\*' })) {
-            try { [OpenLdacDeviceSetup]::RemoveRender($device.InstanceId) } catch { Write-Warning $_ }
+        foreach ($device in @(Get-PnpDevice -PresentOnly | Where-Object { $_.FriendlyName -in @('ecifircas Audio','Ecifircas Audio') -and $_.InstanceId -like 'ROOT\*' })) {
+            try { [EcifircasDeviceSetup]::RemoveRender($device.InstanceId) } catch { Write-Warning $_ }
         }
     }
     # Trust can be rolled back immediately only before any driver was attempted.

@@ -9,8 +9,14 @@ pub const RTP_AND_LDAC_HEADER_LEN: usize = 13;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FixedCodec {
+    Aac {
+        config: crate::aac::AacConfig,
+        mtu: u16,
+    },
     Sbc(SbcConfig),
-    Aptx { hd: bool },
+    Aptx {
+        hd: bool,
+    },
     Opus(OpusVariant),
     LhdcV5(crate::lhdc::LhdcV5Config),
 }
@@ -59,14 +65,18 @@ impl FixedCodec {
 
     pub fn samples_per_frame(self) -> usize {
         match self {
+            Self::Aac { .. } => 1024,
             Self::Opus(_) => 960,
-            Self::LhdcV5(_) => 240,
+            Self::LhdcV5(config) => config.samples_per_frame(),
             Self::Sbc(config) => config.samples_per_frame(),
             _ => 128,
         }
     }
 
     pub fn bitrate_kbps(self) -> usize {
+        if let Self::Aac { config, .. } = self {
+            return config.bitrate() as usize / 1000;
+        }
         if let Self::LhdcV5(config) = self {
             return config.bitrate() as usize / 1000;
         }
@@ -94,6 +104,7 @@ impl FixedCodec {
 
     pub fn capability(self) -> Vec<u8> {
         match self {
+            Self::Aac { config, .. } => config.capability().to_vec(),
             Self::Sbc(config) => config.capability().to_vec(),
             Self::LhdcV5(config) => config.capability().to_vec(),
             Self::Aptx { hd: false } => vec![0, 0xff, 0x4f, 0, 0, 0, 1, 0, 0x12],
@@ -110,6 +121,7 @@ impl FixedCodec {
 
     pub fn frame_bytes(self) -> usize {
         match self {
+            Self::Aac { mtu, .. } => usize::from(mtu).saturating_sub(12),
             Self::Sbc(config) => config.frame_bytes(),
             Self::Aptx { hd: false } => 128,
             Self::Aptx { hd: true } => 192,
@@ -120,6 +132,7 @@ impl FixedCodec {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Aac { .. } => "AAC",
             Self::Sbc(config) => config.name(),
             Self::Aptx { hd: false } => "aptX",
             Self::Aptx { hd: true } => "aptX-HD",
@@ -296,9 +309,20 @@ impl RtpStream {
         samples: u32,
         mtu: u16,
     ) -> Result<Vec<u8>, MediaError> {
+        if let FixedCodec::Aac { mtu: admitted, .. } = codec {
+            if samples != 1024 || frames.is_empty() {
+                return Err(MediaError::Frames);
+            }
+            if frames.len() + 12 > usize::from(mtu.min(admitted)) {
+                return Err(MediaError::Mtu);
+            }
+            // Complete LATM elements only. Never fragment a receiver's AAC frame.
+            let mut packets = self.aac_packets(frames, mtu.min(admitted))?;
+            return Ok(packets.remove(0));
+        }
         if let FixedCodec::LhdcV5(config) = codec {
             let count = config.frame_count(frames)?;
-            if samples != u32::from(count) * 240 {
+            if samples != u32::from(count) * config.samples_per_frame() as u32 {
                 return Err(MediaError::Frames);
             }
             if mtu < crate::lhdc::LhdcV5Config::MIN_MEDIA_MTU

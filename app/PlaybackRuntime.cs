@@ -12,7 +12,7 @@ internal sealed class PlaybackRuntime {
     private static readonly SecurityIdentifier Administrators = new SecurityIdentifier("S-1-5-32-544");
     private static readonly SecurityIdentifier SystemAccount = new SecurityIdentifier("S-1-5-18");
     private readonly string source;
-    private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "OpenLDAC");
+    private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Ecifircas");
     private readonly SortedDictionary<string, string> hashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
     public string DirectoryPath { get; private set; }
@@ -24,7 +24,7 @@ internal sealed class PlaybackRuntime {
         get {
             using (var sha = SHA256.Create()) {
                 // Persisted sign-in identity; the product rename must not change it.
-                var name = Encoding.UTF8.GetBytes("OpenLDAC sign-in " + WindowsIdentity.GetCurrent().User.Value);
+                var name = Encoding.UTF8.GetBytes("Ecifircas sign-in " + WindowsIdentity.GetCurrent().User.Value);
                 return Hex(sha.ComputeHash(name)).Substring(0, 32).ToLowerInvariant();
             }
         }
@@ -33,7 +33,7 @@ internal sealed class PlaybackRuntime {
     public PlaybackRuntime(string bundle) {
         source = bundle;
         var trusted = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        using (var manifest = typeof(OpenLdac).Assembly.GetManifestResourceStream("runtime-hashes.txt")) {
+        using (var manifest = typeof(Ecifircas).Assembly.GetManifestResourceStream("runtime-hashes.txt")) {
             if (manifest == null) throw new InvalidOperationException("The playback manifest is missing. Rebuild the complete app bundle.");
             using (var reader = new StreamReader(manifest)) {
                 string line;
@@ -44,7 +44,7 @@ internal sealed class PlaybackRuntime {
                 }
             }
         }
-        foreach (var name in new[] {"BarrotBinding.cs", "Session.ps1", "OpenLDACBackground.exe", "openldac-engine.exe", "openldac-sbc.dll", "openldac-aptx.dll", "openldac-opus.dll", "serein-lhdc-v5.dll"}) {
+        foreach (var name in new[] {"BarrotBinding.cs", "ecifircas-binding.dll", "Session.ps1", "controllers.csv", "EcifircasBackground.exe", "ecifircas-engine.exe", "ecifircas-sbc.dll", "ecifircas-aptx.dll", "ecifircas-opus.dll", "ecifircas-lhdc-v5.dll","ecifircas-sony-ldac.dll","ecifircas-aac.dll"}) {
             var path = Path.Combine(bundle, name);
             string digest;
             if (!trusted.TryGetValue(name, out digest)) continue;
@@ -59,7 +59,7 @@ internal sealed class PlaybackRuntime {
     }
 
     private bool Matches() {
-        if (!hashes.ContainsKey("Session.ps1") || !hashes.ContainsKey("BarrotBinding.cs") || !hashes.ContainsKey("openldac-engine.exe")) return false;
+        if (!hashes.ContainsKey("Session.ps1") || !hashes.ContainsKey("BarrotBinding.cs") || !hashes.ContainsKey("ecifircas-engine.exe")) return false;
         try {
             if (!Protected(root) || !Protected(DirectoryPath)) return false;
             return hashes.All(item => {
@@ -86,10 +86,10 @@ internal sealed class PlaybackRuntime {
     }
 
     public Process Install() {
-        if (!hashes.ContainsKey("Session.ps1") || !hashes.ContainsKey("BarrotBinding.cs") || !hashes.ContainsKey("openldac-engine.exe"))
-            throw new InvalidOperationException("Extract the full serein bundle before setting up playback.");
+        if (!hashes.ContainsKey("Session.ps1") || !hashes.ContainsKey("BarrotBinding.cs") || !hashes.ContainsKey("ecifircas-engine.exe"))
+            throw new InvalidOperationException("Extract the full ecifircas bundle before setting up playback.");
         string script;
-        using (var resource = typeof(OpenLdac).Assembly.GetManifestResourceStream("InstallRuntime.ps1"))
+        using (var resource = typeof(Ecifircas).Assembly.GetManifestResourceStream("InstallRuntime.ps1"))
         using (var reader = new StreamReader(resource)) script = reader.ReadToEnd();
         var source64 = Convert.ToBase64String(Encoding.Unicode.GetBytes(source));
         var variables = "$source=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + source64 + "'));"
@@ -102,16 +102,28 @@ internal sealed class PlaybackRuntime {
             Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden
         });
     }
+    internal static string InstallFailure(int code){
+        switch(code){
+            case 2:return "The playback manifest is invalid. Extract the complete bundle again.";
+            case 20:return "The protected playback folder has unexpected permissions. Setup stopped without trusting it.";
+            case 21:return "A playback file is missing, unreadable or changed. Extract the complete bundle again.";
+            case 22:return "Windows could not write the protected playback files. Check free space and approve setup with an administrator account.";
+            case 23:return "Windows could not replace the old playback files. Stop USB playback in other ecifircas windows, then retry setup.";
+            case 24:return "Remove the earlier native playback installation with its original installer, then restart Windows before setting up ecifircas. See the upgrade guide; its driver recovery records must remain with the earlier installer.";
+            case 0:return "Setup returned success, but the installed files did not pass verification. Stop USB playback and retry setup with the complete bundle.";
+            default:return "Windows could not finish playback setup (code "+code+"). Retry setup and approve its Windows prompt.";
+        }
+    }
 
     public Process ConfigureStartup(bool enable, string instance, string address, int bitrate) {
         if (enable && !Ready) throw new InvalidOperationException("Set up USB playback first.");
-        if (enable && !hashes.ContainsKey("OpenLDACBackground.exe"))
+        if (enable && !hashes.ContainsKey("EcifircasBackground.exe"))
             throw new InvalidOperationException("Extract the full bundle before enabling background playback.");
         var session = StartupSession;
-        var control = Path.Combine(OpenLdac.Data, "sessions", session);
+        var control = Path.Combine(Ecifircas.Data, "sessions", session);
         Directory.CreateDirectory(control);
         string script;
-        using (var resource = typeof(OpenLdac).Assembly.GetManifestResourceStream("ConfigureStartup.ps1"))
+        using (var resource = typeof(Ecifircas).Assembly.GetManifestResourceStream("ConfigureStartup.ps1"))
         using (var reader = new StreamReader(resource)) script = reader.ReadToEnd();
         var variables = "$enable=" + (enable ? "$true" : "$false") + ";\n"
             + "$sid=" + PowerShellString(WindowsIdentity.GetCurrent().User.Value) + ";\n"
@@ -121,7 +133,7 @@ internal sealed class PlaybackRuntime {
             + "$address=" + PowerShellString(address) + ";\n"
             + "$rate=" + bitrate.ToString(System.Globalization.CultureInfo.InvariantCulture) + ";\n"
             + "$expectedSession=" + PowerShellString(enable ? hashes["Session.ps1"] : "") + ";\n"
-            + "$expectedLauncher=" + PowerShellString(enable ? hashes["OpenLDACBackground.exe"] : "") + ";\n";
+            + "$expectedLauncher=" + PowerShellString(enable ? hashes["EcifircasBackground.exe"] : "") + ";\n";
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(variables + script));
         return Process.Start(new ProcessStartInfo {
             FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),

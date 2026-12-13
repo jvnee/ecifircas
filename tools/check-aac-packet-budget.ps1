@@ -16,7 +16,7 @@ try {
     & $Cargo build --locked -p audio-io --example aac-packet-check
     if($LASTEXITCODE){throw 'AAC packet fixture build failed.'}
     Copy-Item -LiteralPath (Join-Path $root 'target/debug/examples/aac-packet-check.exe') -Destination $output
-    Copy-Item -LiteralPath $dllPath -Destination (Join-Path $output 'serein-aac.dll')
+    Copy-Item -LiteralPath $dllPath -Destination (Join-Path $output 'ecifircas-aac.dll')
     & (Join-Path $output 'aac-packet-check.exe') $output
     if($LASTEXITCODE){throw 'AAC packet budget check failed.'}
     $count=0

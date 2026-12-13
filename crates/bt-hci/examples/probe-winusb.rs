@@ -81,6 +81,7 @@ fn run() -> Result<(), String> {
                         codec = Some(match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
                             Some("auto") => winusb::CodecChoice::Auto,
                             Some("ldac") => winusb::CodecChoice::Ldac,
+                            Some("aac") => winusb::CodecChoice::Aac,
                             Some("sbc") => winusb::CodecChoice::Sbc,
                             Some("sbc-xq") => winusb::CodecChoice::SbcXq,
                             Some("aptx") => winusb::CodecChoice::Aptx,

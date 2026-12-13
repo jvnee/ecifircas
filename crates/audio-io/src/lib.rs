@@ -11,9 +11,12 @@ pub mod lhdc_v5_encoder;
 #[cfg(windows)]
 pub mod loopback;
 #[cfg(windows)]
+pub mod pacing;
+#[cfg(windows)]
 pub mod sony_ldac_encoder;
 
 pub mod capture_timeline;
+pub mod equalizer;
 pub mod playback_buffer;
 pub mod voice_preview;
 
@@ -50,7 +53,20 @@ impl PcmDepth {
     /// Round a normalized sample to the signed PCM grid used before encoding.
     pub fn quantize(self, sample: f64) -> f64 {
         let scale = f64::from(1_u32 << (self.bits() - 1));
-        (sample * scale).round().clamp(-scale, scale - 1.0) / scale
+        let scaled = sample * scale;
+        // Preserve non-finite behavior and target-CRT rounding immediately below
+        // a half-step, where intermediate rounding can affect the result.
+        if !scaled.is_finite() || scaled.abs().to_bits() == 0x3fdf_ffff_ffff_ffff {
+            return scaled.round().clamp(-scale, scale - 1.0) / scale;
+        }
+        // Integral bounds within +/-2^31 let us clamp before rounding. Splitting
+        // off an exact integer part avoids a CRT call for every PCM sample.
+        let bounded = scaled.clamp(-scale, scale - 1.0);
+        let integer = bounded as i64;
+        let fraction = bounded - integer as f64;
+        let adjustment = i64::from(fraction >= 0.5) - i64::from(fraction <= -0.5);
+        // Keep negative zero when a small negative sample rounds to zero.
+        ((integer + adjustment) as f64).copysign(bounded) / scale
     }
 }
 

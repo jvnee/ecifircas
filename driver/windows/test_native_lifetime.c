@@ -41,8 +41,8 @@ static NTSTATUS Status(void *opaque) {
 }
 
 int main(void) {
-    OpenLdacRoutes routes = {0};
-    OpenLdacRoute first = {0}, second = {0};
+    EcifircasRoutes routes = {0};
+    EcifircasRoute first = {0}, second = {0};
     unsigned int received = 0;
     if (!BindRoute(&routes, &first, Receive, &received)) return 1;
     ULONG_PTR stale = first.Cookie;
@@ -58,7 +58,7 @@ int main(void) {
     DetachRoute(&routes, &second);
     routes.LastCookie = UINTPTR_MAX;
     if (BindRoute(&routes, &first, Receive, &received)) return 6;
-    const OpenLdacChildIo io = {Cancelled, Send, Wait, Drain, Status};
+    const EcifircasChildIo io = {Cancelled, Send, Wait, Drain, Status};
     Fixture fixture = {.Cancelled = 1};
     if (RunOpenChild(&io, &fixture) != STATUS_CANCELLED || fixture.Sent) return 7;
     fixture = (Fixture){.SendFails = 1};

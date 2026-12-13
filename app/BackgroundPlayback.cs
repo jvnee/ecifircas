@@ -8,14 +8,14 @@ using System.Text.RegularExpressions;
 internal static class BackgroundPlayback {
     private static int Main(string[] args) {
         if (args.Length != 5 ||
-            !Regex.IsMatch(args[0], @"\AUSB\\VID_33FA&PID_001[02]\\[A-Za-z0-9&_.-]+\z", RegexOptions.IgnoreCase) ||
+            !Regex.IsMatch(args[0], @"\AUSB\\VID_[A-Fa-f0-9]{4}&PID_[A-Fa-f0-9]{4}\\[A-Za-z0-9&_.-]+\z", RegexOptions.IgnoreCase) ||
             !Regex.IsMatch(args[1], @"\A[a-f0-9]{32}\z") ||
             !Regex.IsMatch(args[2], @"\A[A-Fa-f0-9]{12}\z") ||
             !Regex.IsMatch(args[3], @"\A(?:330|660|990)\z") ||
             args[4] != WindowsIdentity.GetCurrent().User.Value) return 2;
 
         var directory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "OpenLDAC");
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Ecifircas");
         if (!root.Equals(Path.GetDirectoryName(directory), StringComparison.OrdinalIgnoreCase) ||
             !Regex.IsMatch(Path.GetFileName(directory), @"\Aruntime-[a-f0-9]{32}\z")) return 3;
 

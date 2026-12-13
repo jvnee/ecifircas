@@ -51,7 +51,9 @@ pub(crate) fn apply_scale(unit: &mut [f64], id: u8) {
         unit.fill(0.0);
         unit[0] = -0.75;
     } else {
-        let inverse = 2.0_f64.powi(30 - i32::from(id));
+        // Every nonzero u8 index produces a normal, exactly representable
+        // power of two. Construct its exponent without repeated powi work.
+        let inverse = f64::from_bits((1053 - u64::from(id)) << 52);
         for bin in unit {
             *bin *= inverse;
         }

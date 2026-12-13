@@ -4,12 +4,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not ('OpenLdac.LoopbackProbe' -as [type])) {
+if (-not ('Ecifircas.LoopbackProbe' -as [type])) {
     Add-Type -Path (Join-Path $PSScriptRoot 'LoopbackProbe.cs')
 }
 
 if (-not $TestTone) {
-    [OpenLdac.LoopbackProbe]::Run($Seconds)
+    [Ecifircas.LoopbackProbe]::Run($Seconds)
     return
 }
 
@@ -49,7 +49,7 @@ try {
     $player.Load()
     $player.Play()
     Start-Sleep -Milliseconds 250
-    [OpenLdac.LoopbackProbe]::Run($Seconds)
+    [Ecifircas.LoopbackProbe]::Run($Seconds)
 } finally {
     $player.Stop()
     $player.Dispose()

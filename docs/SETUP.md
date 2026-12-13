@@ -14,9 +14,12 @@ You can close the installer and the ecifircas app.
   production signature.
 
 Other brands and Windows-compatible adapters are experimental. The installer lets you select a paired Classic Bluetooth audio device and shows its Windows radio. Only the XM5/UGREEN combination has been physically tested.
-The release uses the 990 kbps LDAC preset and was tested at 48 kHz stereo.
-There is no native bitrate selector or automatic bitrate adjustment in this
-preview. LDAC is lossy, including at 990 kbps.
+The preview 5 build includes automatic and manual LDAC quality, audio
+format controls, EQ and HFP Guard. See the download notes for which package has
+completed acceptance checks. LDAC is lossy, including at 990 kbps.
+
+If an earlier native version is installed, follow the [upgrade guide](UPGRADING.md)
+before installing the renamed package. The new output is **Headphones (ecifircas Audio)**.
 
 ## 1. Prepare Windows
 
@@ -48,7 +51,7 @@ explains how Windows handles this setting.
 
 1. Pair your headphones in Windows Bluetooth settings and leave them turned on.
 2. Download the native setup EXE from
-   [Releases](https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.4).
+   [Releases](https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.5).
 3. Open the EXE and select your headphones. Read the test-certificate notice,
    check the consent box, and choose **Install native playback**. Approve the
    Windows administrator prompt.
@@ -110,8 +113,8 @@ app runs; **Updates** opens the official download page for a newer build. Driver
 updates are not installed silently.
 
 - Check that Windows is using **the installed headphone output** and is not muted.
-- Keep the headset close to the adapter. This preview fixes LDAC at its highest
-  preset, which needs a reliable radio link.
+- Keep the headset close to the adapter. Try Automatic or Balanced quality if
+  your build exposes those controls and High breaks up.
 - Turn the headphones off for ten seconds, then on again.
 - If setup fails, check the log location shown by the setup window. Read the message
   before retrying. If Windows requests a restart, restart first.

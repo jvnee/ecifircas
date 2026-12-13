@@ -2,6 +2,43 @@ use bt_hci::{Command, EventError, LocalVersion, parse_command_complete};
 use bt_hci::{UsbEvent, UsbEvents, UsbIdentity, parse_usb_command_complete};
 
 #[test]
+fn realtek_oem_identity_requires_operational_firmware() {
+    assert!(
+        UsbIdentity {
+            vendor: 0x13d3,
+            product: 0x3558
+        }
+        .is_realtek_8821c()
+    );
+    assert!(
+        UsbIdentity {
+            vendor: 0x0bda,
+            product: 0xc821
+        }
+        .is_realtek_8821c()
+    );
+    assert!(
+        !UsbIdentity {
+            vendor: 0x13d3,
+            product: 0x3559
+        }
+        .is_realtek_8821c()
+    );
+    let mut version = LocalVersion {
+        hci_version: 8,
+        hci_revision: 12,
+        lmp_version: 8,
+        manufacturer: 0x5d,
+        lmp_subversion: 0x8821,
+    };
+    assert!(!version.realtek_8821c_operational());
+    version.lmp_subversion = 0x829a;
+    assert!(version.realtek_8821c_operational());
+    version.manufacturer = 2;
+    assert!(!version.realtek_8821c_operational());
+}
+
+#[test]
 fn barrot_padding_can_arrive_in_a_separate_interrupt_read() {
     let identity = UsbIdentity {
         vendor: 0x33fa,

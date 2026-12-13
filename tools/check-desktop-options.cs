@@ -25,7 +25,7 @@ internal static class DesktopOptionChecks {
         },()=>Task.FromResult<IList<AudioOutput>>(new List<AudioOutput>{new AudioOutput{Id="speakers",Name="Desk speakers"}}));
         Assert(saves==0);
         var automatic=Field<CheckBox>(panel,"autoOutput");automatic.IsChecked=true;
-        Assert(automatic.Foreground==System.Windows.Media.Brushes.WhiteSmoke);
+        Assert(automatic.Foreground==DesktopTheme.B("Text"));
         Assert(saves==0 && automatic.IsChecked==false);
         panel.RefreshOutputs().GetAwaiter().GetResult();Assert(saves==0);
         var fallback=Field<ComboBox>(panel,"fallback");fallback.SelectedIndex=0;

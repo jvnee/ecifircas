@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 pub enum CodecChoice {
     Auto,
     Ldac,
+    Aac,
     Sbc,
     SbcXq,
     Aptx,
@@ -29,6 +30,7 @@ pub struct Candidate {
     rank: u8,
 }
 
+#[allow(dead_code)] // Scripted peers also exercise the default-format entry point.
 pub fn candidates(
     choice: CodecChoice,
     sink: u8,
@@ -36,6 +38,27 @@ pub fn candidates(
     rate: u32,
     sbc_options: Option<SbcOptions>,
     (has_sbc, has_aptx): (bool, bool),
+) -> Vec<Candidate> {
+    candidates_with_depth(
+        choice,
+        sink,
+        caps,
+        rate,
+        sbc_options,
+        (has_sbc, has_aptx),
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn candidates_with_depth(
+    choice: CodecChoice,
+    sink: u8,
+    caps: &[Capability<'_>],
+    rate: u32,
+    sbc_options: Option<SbcOptions>,
+    (has_sbc, has_aptx): (bool, bool),
+    depth: Option<u8>,
 ) -> Vec<Candidate> {
     let mut result = Vec::new();
     if matches!(choice, CodecChoice::Auto | CodecChoice::Ldac) {
@@ -49,6 +72,12 @@ pub fn candidates(
         }
     }
     let fixed = match choice {
+        CodecChoice::Aac => vec![(
+            0,
+            bt_avdtp::aac::AacConfig::select_with_ceiling(caps, 256_000)
+                .ok()
+                .map(|config| FixedCodec::Aac { config, mtu: 0 }),
+        )],
         CodecChoice::Auto => vec![
             (
                 1,
@@ -99,7 +128,7 @@ pub fn candidates(
         )],
         CodecChoice::LhdcV5 => vec![(
             0,
-            bt_avdtp::lhdc::LhdcV5Config::select(caps)
+            bt_avdtp::lhdc::LhdcV5Config::select_format(caps, rate, depth)
                 .ok()
                 .map(FixedCodec::LhdcV5),
         )],
@@ -108,7 +137,10 @@ pub fn candidates(
     result.extend(fixed.into_iter().filter_map(|(rank, codec)| {
         codec.map(|codec| Candidate {
             sink,
-            codec: Some(codec),
+            codec: Some(match codec {
+                FixedCodec::Sbc(config) => FixedCodec::Sbc(config.negotiated_range()),
+                other => other,
+            }),
             capability: match codec {
                 FixedCodec::Sbc(config) => config.configuration_capability().to_vec(),
                 _ => codec.capability(),
@@ -123,6 +155,7 @@ pub fn media_payload_limit(codec: Option<FixedCodec>, mtu: u16) -> usize {
     usize::from(mtu).saturating_sub(match codec {
         Some(FixedCodec::Aptx { hd: false }) => 0,
         Some(FixedCodec::Aptx { hd: true }) => 12,
+        Some(FixedCodec::Aac { .. }) => 12,
         Some(FixedCodec::LhdcV5(_)) => 14,
         _ => RTP_AND_LDAC_HEADER_LEN,
     })
@@ -140,7 +173,18 @@ pub fn validate_live(
     can_reduce: bool,
     mtu: u16,
 ) -> Option<(u16, Option<FixedCodec>, Quality)> {
+    // Preserve complete AAC frames when the receiver offers a larger MTU.
+    // Other codecs retain the tested single-ACL-transfer media budget.
+    let mtu = mtu.min(if matches!(codec, Some(FixedCodec::Aac { .. })) {
+        1024
+    } else {
+        675
+    });
     let budget = media_payload_limit(codec, mtu);
+    if let Some(FixedCodec::Aac { config, .. }) = codec {
+        bt_avdtp::aac::AacFrameBudget::for_mtu(mtu, config.bitrate()).ok()?;
+        codec = Some(FixedCodec::Aac { config, mtu });
+    }
     if matches!(codec, Some(FixedCodec::LhdcV5(_)))
         && mtu < bt_avdtp::lhdc::LhdcV5Config::MIN_MEDIA_MTU
     {
@@ -180,7 +224,10 @@ impl<W: Wire> Signalling<'_, W> {
         first_id: u8,
         control: Option<(&mut Channel, &mut Source)>,
     ) -> Result<Channel, String> {
-        let mut channel = Channel::new(AVDTP_PSM, cid, 672, first_id)
+        // Match the native media channel's receive capacity. This is our
+        // inbound limit only; outbound audio still obeys the peer's own MTU.
+        let receive_mtu = if control.is_some() { 895 } else { 672 };
+        let mut channel = Channel::new(AVDTP_PSM, cid, receive_mtu, first_id)
             .map_err(description("Create L2CAP channel"))?;
         self.0.send(
             &channel
@@ -217,7 +264,20 @@ impl<W: Wire> Signalling<'_, W> {
         packet: &[u8],
     ) -> Result<(), String> {
         let frame = Frame::parse(packet).map_err(description("Inspect L2CAP signalling"))?;
-        let _ = frame;
+        let mut commands = frame.payload;
+        while let [code, id, low, high, rest @ ..] = commands {
+            let length = usize::from(u16::from_le_bytes([*low, *high]));
+            let Some((parameters, tail)) = rest.split_at_checked(length) else {
+                break;
+            };
+            if matches!(*code, 4 | 5) {
+                println!(
+                    "ECIFIRCAS_L2CAP_CONFIG code={code} id={id} bytes={:02x?}",
+                    &parameters[..parameters.len().min(64)]
+                );
+            }
+            commands = tail;
+        }
         for reply in channel
             .on_signalling(packet)
             .map_err(description("Process L2CAP signalling"))?
@@ -242,6 +302,9 @@ impl<W: Wire> Signalling<'_, W> {
         mut additional: Option<&mut Channel>,
         request: &[u8],
     ) -> Result<Vec<u8>, String> {
+        if !channel.is_open() {
+            self.wait_channels(source, channel, additional.as_deref_mut())?;
+        }
         self.0.send(
             &channel
                 .send(request)
@@ -259,6 +322,29 @@ impl<W: Wire> Signalling<'_, W> {
             }
         }
     }
+
+    pub fn wait_channels(
+        &mut self,
+        source: &mut Source,
+        control: &mut Channel,
+        mut media: Option<&mut Channel>,
+    ) -> Result<(), String> {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !control.is_open() || media.as_ref().is_some_and(|channel| !channel.is_open()) {
+            if control.is_disconnected()
+                || media
+                    .as_ref()
+                    .is_some_and(|channel| channel.is_disconnected())
+            {
+                return Err(
+                    "The Bluetooth audio channel disconnected during configuration.".into(),
+                );
+            }
+            let packet = self.0.receive(deadline)?;
+            self.route(source, control, media.as_deref_mut(), &packet)?;
+        }
+        Ok(())
+    }
     /// Only negotiation failures can advance to another candidate. Playback begins after this returns.
     pub fn select<T>(
         &mut self,
@@ -269,6 +355,7 @@ impl<W: Wire> Signalling<'_, W> {
     ) -> Result<Option<(Channel, T)>, String> {
         candidates.sort_by_key(|candidate| candidate.rank);
         for candidate in candidates {
+            println!("ECIFIRCAS_CODEC_CONFIG {:02x?}", candidate.capability);
             let configure = source
                 .set_configuration(candidate.sink, &candidate.capability)
                 .map_err(description("Build AVDTP codec configuration"))?;
@@ -308,10 +395,7 @@ impl<W: Wire> Signalling<'_, W> {
         source
             .media_connected()
             .map_err(description("Register AVDTP media channel"))?;
-        let mtu = media
-            .remote_mtu()
-            .ok_or("Missing peer media MTU.")?
-            .min(675);
+        let mtu = media.remote_mtu().ok_or("Missing peer media MTU.")?;
         let Some(settings) = validate(mtu) else {
             let close = source
                 .close()
@@ -377,7 +461,7 @@ impl<W: Wire> Signalling<'_, W> {
         let frame = Frame::parse(packet).map_err(description("Parse L2CAP frame"))?;
         if frame.cid == 1 {
             self.signalling(control, additional, packet)?;
-            if !control.is_open() {
+            if control.is_disconnected() {
                 return Err("The AVDTP control channel disconnected.".into());
             }
             return Ok(None);

@@ -1,4 +1,4 @@
-LIBRARY openldac-aptx
+LIBRARY ecifircas-aptx
 EXPORTS
     aptx_init
     aptx_finish

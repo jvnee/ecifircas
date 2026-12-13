@@ -1,6 +1,94 @@
 use bt_avdtp::{Capability, a2dp::RtpStream, aac::AacConfig};
 
 #[test]
+fn aac_trial_clock_uses_absolute_audio_time_without_fragment_drift() {
+    use bt_avdtp::aac::FragmentTrial;
+    let trial = FragmentTrial::parse("154000 220 latm1 clock90").unwrap();
+    assert_eq!(trial.timestamp(1024), 1920);
+    assert_eq!(trial.timestamp(48000), 90000);
+    assert_eq!(
+        trial.timestamp(u64::from(u32::MAX) + 1),
+        ((u64::from(u32::MAX) + 1) * 15 / 8) as u32
+    );
+    let mut rtp = RtpStream::new(0, trial.timestamp(2048), 1);
+    let packets = rtp.aac_packets(&[7; 420], 220).unwrap();
+    assert_eq!(packets.len(), 3);
+    for packet in packets {
+        assert_eq!(u32::from_be_bytes(packet[4..8].try_into().unwrap()), 3840);
+    }
+    assert_eq!(
+        FragmentTrial::parse("154000 220 latm1")
+            .unwrap()
+            .timestamp(1024),
+        1024
+    );
+}
+
+#[test]
+fn fragment_trial_is_explicit_bounded_and_rejects_extra_options() {
+    use bt_avdtp::aac::FragmentTrial;
+    assert_eq!(FragmentTrial::parse("256000 440").unwrap().bitrate, 256000);
+    assert_eq!(FragmentTrial::parse("154000 220").unwrap().packet_mtu, 220);
+    assert!(FragmentTrial::parse("256000 440 latm1").unwrap().latm_v1);
+    assert!(!FragmentTrial::parse("154000 220").unwrap().latm_v1);
+    for invalid in [
+        "",
+        "256",
+        "256000 48",
+        "320000 440",
+        "256000 65535",
+        "256000 440 extra",
+        "-1 440",
+    ] {
+        assert!(FragmentTrial::parse(invalid).is_none(), "{invalid}");
+    }
+}
+
+#[test]
+fn vbr_configuration_requires_receiver_permission_and_preserves_bitrate() {
+    let enabled = config(&[0, 2, 0x80, 0, 0x84, 0x84, 0xe2, 0])
+        .unwrap()
+        .with_vbr()
+        .unwrap();
+    assert_eq!(enabled.bitrate(), 320000);
+    assert_eq!(enabled.capability(), [0, 2, 0x80, 0, 0x84, 0x84, 0xe2, 0]);
+    assert!(
+        config(&[0, 2, 0x80, 0, 0x84, 4, 0xe2, 0])
+            .unwrap()
+            .with_vbr()
+            .is_err()
+    );
+}
+
+#[test]
+fn usb_aac_sends_complete_elements_with_sample_clock_and_atomic_errors() {
+    use bt_avdtp::a2dp::FixedCodec;
+    let config = config(&[0, 2, 0x40, 0, 0x84, 0, 0, 0]).unwrap();
+    for mtu in [220, 440, 672, 895] {
+        let budget = bt_avdtp::aac::AacFrameBudget::for_mtu(mtu, 256_000).unwrap();
+        let codec = FixedCodec::Aac { config, mtu };
+        let element = config
+            .latm(&vec![0x55; budget.maximum_raw_bytes()])
+            .unwrap();
+        let mut rtp = RtpStream::new(65535, u32::MAX - 511, 7);
+        assert!(
+            rtp.fixed_packet(codec, &vec![1; usize::from(mtu)], 1024, mtu)
+                .is_err()
+        );
+        assert!(rtp.fixed_packet(codec, &element, 960, mtu).is_err());
+        let first = rtp.fixed_packet(codec, &element, 1024, mtu).unwrap();
+        let second = rtp.fixed_packet(codec, &element, 1024, mtu).unwrap();
+        assert_eq!(first.len(), element.len() + 12);
+        assert!(first.len() <= usize::from(mtu));
+        assert_eq!(&first[12..], element);
+        assert_eq!(first[1] & 0x80, 0x80);
+        assert_eq!(u16::from_be_bytes(first[2..4].try_into().unwrap()), 65535);
+        assert_eq!(u16::from_be_bytes(second[2..4].try_into().unwrap()), 0);
+        assert_eq!(u32::from_be_bytes(second[4..8].try_into().unwrap()), 512);
+    }
+}
+
+#[test]
 fn complete_aac_budget_accounts_for_rtp_and_long_latm_lengths() {
     use bt_avdtp::aac::AacFrameBudget;
     let config = config(&[0, 2, 0x40, 0, 0x84, 0, 0, 0]).unwrap();
@@ -41,7 +129,7 @@ fn config(bytes: &[u8]) -> Result<AacConfig, bt_avdtp::Error> {
 fn aac_selects_only_supported_lc_rate_channels_and_bitrate() {
     let selected = config(&[0, 2, 0xc0, 1, 0x8c, 0x84, 0xe2, 0]).unwrap();
     assert_eq!(selected.bitrate(), 320_000);
-    assert_eq!(selected.capability(), [0, 2, 0x40, 0, 0x84, 4, 0xe2, 0]);
+    assert_eq!(selected.capability(), [0, 2, 0x80, 0, 0x84, 4, 0xe2, 0]);
     let caps = [
         Capability {
             category: 1,

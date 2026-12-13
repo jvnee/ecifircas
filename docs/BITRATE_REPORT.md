@@ -10,7 +10,7 @@ Local playback on November 23, 2026 used the Barrot controller and the WH-1000XM
 | Subsequent app session | 990 kbps, manual | 990 kbps | 988–996 kbps |
 | Power-on and reconnect test | 990 kbps, manual | 990 kbps | 990.0 kbps over 10 seconds |
 
-The listener confirmed that music started on power-on and resumed after turning the headset off for ten seconds, all within the same 990 kbps session. `OPENLDAC_STREAM` reports the active nominal mode, the ceiling derived from the media MTU, PCM input precision, and the optional three-second measurement of codec bytes submitted successfully to the controller. RTP and USB headers are excluded. That measurement cannot establish Bluetooth retransmission rates or how much data the headset ultimately rendered.
+The listener confirmed that music started on power-on and resumed after turning the headset off for ten seconds, all within the same 990 kbps session. `ECIFIRCAS_STREAM` reports the active nominal mode, the ceiling derived from the media MTU, PCM input precision, and the optional three-second measurement of codec bytes submitted successfully to the controller. RTP and USB headers are excluded. That measurement cannot establish Bluetooth retransmission rates or how much data the headset ultimately rendered.
 
 Sony specifies 990 kbps at 48 and 96 kHz and 909 kbps at 44.1 and 88.2 kHz. The live encoder in the current USB build uses 48 kHz. [Sony WH-1000XM5 help guide](https://helpguide.sony.net/mdr/wh1000xm5/v1/en/print.pdf)
 
@@ -30,8 +30,8 @@ Sony specifies 990 kbps at 48 and 96 kHz and 909 kbps at 44.1 and 88.2 kHz. The 
 
 Append `--diag` to a WinUSB `--avdtp` or `--pair` command with `--loopback`. The desktop app also enables these lines in its session log.
 
-- `OPENLDAC_DIAG media` records the negotiated and used MTU and the requested HCI packet mask.
-- `OPENLDAC_DIAG rate` records one- and ten-second codec-payload send rates, the active nominal mode, frames per media packet, available ACL credits, completed ACL packets, and observed controller flush events.
-- `OPENLDAC_DIAG abr` records each adaptive controller ceiling change and the observation that triggered it. A manually selected ceiling remains separate from that adaptive limit.
+- `ECIFIRCAS_DIAG media` records the negotiated and used MTU and the requested HCI packet mask.
+- `ECIFIRCAS_DIAG rate` records one- and ten-second codec-payload send rates, the active nominal mode, frames per media packet, available ACL credits, completed ACL packets, and observed controller flush events.
+- `ECIFIRCAS_DIAG abr` records each adaptive controller ceiling change and the observation that triggered it. A manually selected ceiling remains separate from that adaptive limit.
 
 These counters are from the PC’s path to its Bluetooth adapter. They do not represent a measured RF throughput, and some controllers do not report all flush activity.

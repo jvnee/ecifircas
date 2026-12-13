@@ -48,7 +48,7 @@ try {
     if($LASTEXITCODE){throw 'aptX fixture build failed.'}
     # Use an isolated directory: loading a test DLL cannot replace another tool's library.
     Copy-Item -LiteralPath (Join-Path $root 'target/debug/examples/aptx-check.exe') -Destination $output
-    Copy-Item -LiteralPath $encoder -Destination (Join-Path $output 'openldac-aptx.dll')
+    Copy-Item -LiteralPath $encoder -Destination (Join-Path $output 'ecifircas-aptx.dll')
     & (Join-Path $output 'aptx-check.exe') $output
     if($LASTEXITCODE){throw 'aptX fixture generation failed.'}
     foreach($format in @(@('aptx','classic.aptx'),@('aptx_hd','hd.aptxhd'))){

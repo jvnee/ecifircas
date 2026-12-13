@@ -9,12 +9,12 @@ internal static class AdapterBondCheck {
         Directory.CreateDirectory(Path.Combine(root, "bonds"));
         File.WriteAllText(Path.Combine(root, "bonds", "000000000001-" + peer + ".key"), "fixture");
         File.WriteAllText(Path.Combine(root, "controllers.json"), "{\"USB\\\\VID_33FA&PID_0010\\\\test-a\":\"000000000001\",\"USB\\\\VID_33FA&PID_0010\\\\test-b\":\"000000000002\"}");
-        if (!Devices.HasOpenLdacBond(root, a, peer)) return 1;
-        if (Devices.HasOpenLdacBond(root, b, peer)) return 2;
+        if (!Devices.HasEcifircasBond(root, a, peer)) return 1;
+        if (Devices.HasEcifircasBond(root, b, peer)) return 2;
         File.WriteAllText(Path.Combine(root, "controllers.json"), "null");
-        if (Devices.HasOpenLdacBond(root, a, peer)) return 3;
+        if (Devices.HasEcifircasBond(root, a, peer)) return 3;
         File.WriteAllText(Path.Combine(root, "controllers.json"), "{broken");
-        if (Devices.HasOpenLdacBond(root, a, peer)) return 4;
+        if (Devices.HasEcifircasBond(root, a, peer)) return 4;
         Console.WriteLine("Adapter-specific bonds and damaged identity records checked.");
         return 0;
     }

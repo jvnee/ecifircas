@@ -4,6 +4,129 @@ fn signal(payload: &[u8]) -> Vec<u8> {
     encode_frame(1, payload).unwrap()
 }
 
+fn opened_aac_channel() -> Channel {
+    let mut channel = Channel::new(AVDTP_PSM, 0x41, 672, 16).unwrap();
+    channel.connect().unwrap();
+    channel
+        .on_signalling(&signal(&[3, 16, 8, 0, 0x61, 0, 0x41, 0, 0, 0, 0, 0]))
+        .unwrap();
+    channel
+        .on_signalling(&signal(&[5, 17, 6, 0, 0x41, 0, 0, 0, 0, 0]))
+        .unwrap();
+    channel
+        .on_signalling(&signal(&[4, 90, 8, 0, 0x41, 0, 0, 0, 1, 2, 0xb8, 1]))
+        .unwrap();
+    assert_eq!(channel.remote_mtu(), Some(440));
+    channel
+}
+
+#[test]
+fn open_channel_reconfiguration_is_answered_and_waits_for_both_directions() {
+    let mut channel = opened_aac_channel();
+    let replies = channel
+        .on_signalling(&signal(&[4, 91, 8, 0, 0x41, 0, 0, 0, 1, 2, 0x7f, 3]))
+        .unwrap();
+    assert!(
+        !replies.is_empty(),
+        "an open-channel configuration request must not be ignored"
+    );
+    assert!(!channel.is_open(), "data must wait during reconfiguration");
+    let payload = Frame::parse(&replies[0]).unwrap().payload;
+    assert_eq!(&payload[..10], &[5, 91, 10, 0, 0x61, 0, 0, 0, 0, 0]);
+    assert_eq!(payload[14], 4);
+    let request_id = payload[15];
+    channel
+        .on_signalling(&signal(&[5, request_id, 6, 0, 0x41, 0, 0, 0, 0, 0]))
+        .unwrap();
+    assert_eq!(channel.remote_mtu(), Some(895));
+    assert!(channel.send(&[0; 895]).is_ok());
+    assert_eq!(channel.send(&[0; 896]), Err(Error::Mtu));
+}
+
+#[test]
+fn reconfiguration_without_mtu_preserves_the_last_explicit_value() {
+    let mut channel = opened_aac_channel();
+    let replies = channel
+        .on_signalling(&signal(&[4, 91, 4, 0, 0x41, 0, 0, 0]))
+        .unwrap();
+    assert!(!replies.is_empty());
+    let payload = Frame::parse(&replies[0]).unwrap().payload;
+    let id = payload[15];
+    channel
+        .on_signalling(&signal(&[5, id, 6, 0, 0x41, 0, 0, 0, 0, 0]))
+        .unwrap();
+    assert_eq!(channel.remote_mtu(), Some(440));
+}
+
+#[test]
+fn rejected_reconfiguration_preserves_the_open_channel_and_old_mtu() {
+    let mut channel = opened_aac_channel();
+    let replies = channel
+        .on_signalling(&signal(&[4, 91, 8, 0, 0x41, 0, 0, 0, 1, 2, 1, 0]))
+        .unwrap();
+    assert!(!replies.is_empty());
+    assert_eq!(channel.remote_mtu(), Some(440));
+    let payload = Frame::parse(&replies[0]).unwrap().payload;
+    assert_eq!(payload[8..10], [1, 0]);
+    assert!(
+        channel
+            .on_signalling(&signal(&[4, 92, 7, 0, 0x41, 0, 0, 0, 1, 2, 1]))
+            .is_err()
+    );
+    assert_eq!(channel.remote_mtu(), Some(440));
+}
+
+#[test]
+fn reconfiguration_does_not_raise_the_local_receive_limit_from_a_peer_response() {
+    let mut channel = Channel::new(AVDTP_PSM, 0x41, 672, 16).unwrap();
+    channel.connect().unwrap();
+    channel
+        .on_signalling(&signal(&[3, 16, 8, 0, 0x61, 0, 0x41, 0, 0, 0, 0, 0]))
+        .unwrap();
+    channel
+        .on_signalling(&signal(&[5, 17, 10, 0, 0x41, 0, 0, 0, 0, 0, 1, 2, 100, 0]))
+        .unwrap();
+    channel
+        .on_signalling(&signal(&[4, 90, 8, 0, 0x41, 0, 0, 0, 1, 2, 0xb8, 1]))
+        .unwrap();
+    let replies = channel
+        .on_signalling(&signal(&[4, 91, 8, 0, 0x41, 0, 0, 0, 1, 2, 0x7f, 3]))
+        .unwrap();
+    let payload = Frame::parse(&replies[0]).unwrap().payload;
+    assert_eq!(&payload[22..26], &[1, 2, 100, 0]);
+    let id = payload[15];
+    channel
+        .on_signalling(&signal(&[5, id, 10, 0, 0x41, 0, 0, 0, 0, 0, 1, 2, 200, 0]))
+        .unwrap();
+    assert_eq!(channel.remote_mtu(), Some(895));
+    assert!(
+        channel
+            .receive(&encode_frame(0x41, &[0; 100]).unwrap())
+            .is_ok()
+    );
+    assert_eq!(
+        channel.receive(&encode_frame(0x41, &[0; 101]).unwrap()),
+        Err(Error::Mtu)
+    );
+}
+
+#[test]
+fn multiplexed_channels_ignore_responses_for_another_cid_even_when_ids_collide() {
+    let mut audio = Channel::new(AVDTP_PSM, 0x40, 672, 1).unwrap();
+    let mut controls = Channel::new(3, 0x44, 672, 1).unwrap();
+    audio.connect().unwrap();
+    controls.connect().unwrap();
+    let reply = signal(&[3, 1, 8, 0, 0x65, 0, 0x44, 0, 0, 0, 0, 0]);
+    assert_eq!(audio.on_signalling(&reply), Ok(vec![]));
+    assert_eq!(controls.on_additional_signalling(&reply).unwrap().len(), 1);
+    let reply = signal(&[3, 1, 8, 0, 0x61, 0, 0x40, 0, 0, 0, 0, 0]);
+    audio.on_signalling(&reply).unwrap();
+    let reply = signal(&[5, 2, 6, 0, 0x44, 0, 0, 0, 0, 0]);
+    assert_eq!(audio.on_signalling(&reply), Ok(vec![]));
+    controls.on_additional_signalling(&reply).unwrap();
+    assert!(!audio.is_open());
+}
+
 #[test]
 fn connection_waits_for_pending_response_and_enforces_both_mtus() {
     let mut channel = Channel::new(AVDTP_PSM, 0x0040, 80, 1).unwrap();

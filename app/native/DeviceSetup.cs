@@ -7,7 +7,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 
 // SetupAPI keeps the preview installer independent of WDK utilities.
-public static class OpenLdacDeviceSetup {
+public static class EcifircasDeviceSetup {
     public sealed class Headset {
         public string Instance { get; set; }
         public string Name { get; set; }
@@ -87,28 +87,28 @@ public static class OpenLdacDeviceSetup {
         IntPtr set = CreateSet();
         try {
             var device = new Device { Size = (uint)Marshal.SizeOf(typeof(Device)) };
-            Check(SetupDiCreateDeviceInfoW(set, "OpenLDACRENDER", ref Media, "serein Audio", IntPtr.Zero, 1, ref device), "Create the serein audio device");
-            byte[] id = Encoding.Unicode.GetBytes("ROOT\\OPENLDACRENDER\0\0");
-            Check(SetupDiSetDeviceRegistryPropertyW(set, ref device, 1, id, (uint)id.Length), "Set the serein hardware ID");
-            Check(SetupDiCallClassInstaller(0x19, set, ref device), "Register the serein audio device");
-            return "ROOT\\OPENLDACRENDER";
+            Check(SetupDiCreateDeviceInfoW(set, "EcifircasRENDER", ref Media, "ecifircas Audio", IntPtr.Zero, 1, ref device), "Create the ecifircas audio device");
+            byte[] id = Encoding.Unicode.GetBytes("ROOT\\ECIFIRCASRENDER\0\0");
+            Check(SetupDiSetDeviceRegistryPropertyW(set, ref device, 1, id, (uint)id.Length), "Set the ecifircas hardware ID");
+            Check(SetupDiCallClassInstaller(0x19, set, ref device), "Register the ecifircas audio device");
+            return "ROOT\\ECIFIRCASRENDER";
         } finally { SetupDiDestroyDeviceInfoList(set); }
     }
     public static void RemoveRender(string instance) {
-        if (!Regex.IsMatch(instance,@"^ROOT\\(?:OPENLDACRENDER|MEDIA)\\[A-Z0-9&]+$",RegexOptions.IgnoreCase)) throw new ArgumentException("Expected the serein root device.");
+        if (!Regex.IsMatch(instance,@"^ROOT\\(?:ECIFIRCASRENDER|MEDIA)\\[A-Z0-9&]+$",RegexOptions.IgnoreCase)) throw new ArgumentException("Expected the ecifircas root device.");
         IntPtr set = CreateSet();
         try {
             var device = new Device { Size = (uint)Marshal.SizeOf(typeof(Device)) };
-            Check(SetupDiOpenDeviceInfoW(set, instance, IntPtr.Zero, 0, ref device), "Open the serein audio device");
+            Check(SetupDiOpenDeviceInfoW(set, instance, IntPtr.Zero, 0, ref device), "Open the ecifircas audio device");
             string hardware=Property(set,ref device,1);
-            if(!string.Equals(hardware,"ROOT\\OPENLDACRENDER",StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("This device is not an serein output.");
+            if(!string.Equals(hardware,"ROOT\\ECIFIRCASRENDER",StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("This device is not an ecifircas output.");
             var remove=new RemoveParams{HeaderSize=8,Action=5,Scope=1};
-            Check(SetupDiSetClassInstallParamsW(set,ref device,ref remove,(uint)Marshal.SizeOf(typeof(RemoveParams))),"Prepare serein audio removal");
-            Check(SetupDiCallClassInstaller(5, set, ref device), "Remove the serein audio device");
+            Check(SetupDiSetClassInstallParamsW(set,ref device,ref remove,(uint)Marshal.SizeOf(typeof(RemoveParams))),"Prepare ecifircas audio removal");
+            Check(SetupDiCallClassInstaller(5, set, ref device), "Remove the ecifircas audio device");
         } finally { SetupDiDestroyDeviceInfoList(set); }
     }
     public static bool Bind(string hardwareId, string inf) {
-        if(hardwareId!="ROOT\\OPENLDACRENDER") throw new ArgumentException("Only the serein root output can be installed by hardware ID.");
+        if(hardwareId!="ROOT\\ECIFIRCASRENDER") throw new ArgumentException("Only the ecifircas root output can be installed by hardware ID.");
         bool reboot;
         Check(UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, hardwareId, inf, 1, out reboot), "Install the selected audio driver");
         return reboot;
@@ -157,7 +157,7 @@ public static class OpenLdacDeviceSetup {
     public static Headset BoundHeadset() {
         foreach (var headset in Headsets(false)) {
             using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Enum\\" + headset.Instance)) {
-                if (key != null && string.Equals(Convert.ToString(key.GetValue("Service")), "OpenLdacProfileProbe", StringComparison.OrdinalIgnoreCase)) return headset;
+                if (key != null && string.Equals(Convert.ToString(key.GetValue("Service")), "EcifircasProfileProbe", StringComparison.OrdinalIgnoreCase)) return headset;
             }
         }
         return null;
@@ -173,7 +173,7 @@ public static class OpenLdacDeviceSetup {
                     if (Marshal.GetLastWin32Error() == 259) return false;
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 }
-                if (string.Equals(Property(set, ref device, 1), "ROOT\\OPENLDACRENDER", StringComparison.OrdinalIgnoreCase)) return true;
+                if (string.Equals(Property(set, ref device, 1), "ROOT\\ECIFIRCASRENDER", StringComparison.OrdinalIgnoreCase)) return true;
             }
         } finally { SetupDiDestroyDeviceInfoList(set); }
     }

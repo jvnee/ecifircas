@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string] $OutputDirectory,[string] $Zig=$env:OPENLDAC_ZIG)
+param([Parameter(Mandatory)][string] $OutputDirectory,[string] $Zig=$env:ECIFIRCAS_ZIG)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $revision='3f9d1980fa9c57cdfb78792f9455a7dbac50edda'
@@ -23,12 +23,12 @@ $oldGlobal=$env:ZIG_GLOBAL_CACHE_DIR;$oldLocal=$env:ZIG_LOCAL_CACHE_DIR
 try{
     $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root 'target/zig-sony-global'
     $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root 'target/zig-lhdc-local'
-    & $Zig cc -target x86_64-windows-gnu -shared -O2 -s "-ffile-prefix-map=$root=." '-DLHDCV5_MAX_SAMPLE_RATE=48000' "-I$source/include" "-I$source/src" @sources (Join-Path $root 'vendor/lhdc-v5/serein_lhdc.c') -o (Join-Path $output 'serein-lhdc-v5.dll')
+    & $Zig cc -target x86_64-windows-gnu -shared -O2 -s "-ffile-prefix-map=$root=." '-DLHDCV5_MAX_SAMPLE_RATE=192000' "-I$source/include" "-I$source/src" @sources (Join-Path $root 'vendor/lhdc-v5/ecifircas_lhdc.c') -o (Join-Path $output 'ecifircas-lhdc-v5.dll')
     if($LASTEXITCODE){throw 'LHDC V5 encoder build failed.'}
 }finally{$env:ZIG_GLOBAL_CACHE_DIR=$oldGlobal;$env:ZIG_LOCAL_CACHE_DIR=$oldLocal}
 Copy-Item -LiteralPath (Join-Path $source 'LICENSE') -Destination (Join-Path $output 'LHDC-V5-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $root 'vendor/lhdc-v5/NOTICE.txt') -Destination (Join-Path $output 'LHDC-V5-NOTICE.txt')
 Copy-Item -LiteralPath (Join-Path $root 'vendor/lhdc-v5/README.md') -Destination (Join-Path $output 'LHDC-V5-SOURCE.txt')
 Copy-Item -LiteralPath $archive -Destination (Join-Path $output 'lhdc-v5-upstream-source.zip')
-Copy-Item -LiteralPath (Join-Path $root 'vendor/lhdc-v5/serein_lhdc.c') -Destination $output
-Get-Item -LiteralPath (Join-Path $output 'serein-lhdc-v5.dll')
+Copy-Item -LiteralPath (Join-Path $root 'vendor/lhdc-v5/ecifircas_lhdc.c') -Destination $output
+Get-Item -LiteralPath (Join-Path $output 'ecifircas-lhdc-v5.dll')

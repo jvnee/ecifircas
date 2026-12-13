@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string] $OutputDirectory, [string] $SourceDirectory = 'captures/ldac-reference', [string] $Zig = $env:OPENLDAC_ZIG)
+param([Parameter(Mandatory)][string] $OutputDirectory, [string] $SourceDirectory = 'captures/ldac-reference', [string] $Zig = $env:ECIFIRCAS_ZIG)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $revision='eeee1a3f5f8df1282e3a6d297085885fd886737b'
@@ -21,7 +21,7 @@ $oldGlobal=$env:ZIG_GLOBAL_CACHE_DIR;$oldLocal=$env:ZIG_LOCAL_CACHE_DIR
 try {
 $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root 'target/zig-sony-global'
 $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root 'target/zig-sony-local'
-& $Zig cc -target x86_64-windows-gnu -shared -O2 -s "-ffile-prefix-map=$root=." "-I$source/src" (Join-Path $source 'src/ldaclib.c') (Join-Path $root 'vendor/sony-ldac/serein_ldac.c') -o (Join-Path $output 'serein-sony-ldac.dll')
+& $Zig cc -target x86_64-windows-gnu -shared -O2 -s "-ffile-prefix-map=$root=." "-I$source/src" (Join-Path $source 'src/ldaclib.c') (Join-Path $root 'vendor/sony-ldac/ecifircas_ldac.c') -o (Join-Path $output 'ecifircas-sony-ldac.dll')
 if($LASTEXITCODE){throw 'Sony AOSP LDAC encoder build failed.'}
 }finally{$env:ZIG_GLOBAL_CACHE_DIR=$oldGlobal;$env:ZIG_LOCAL_CACHE_DIR=$oldLocal}
 Copy-Item -LiteralPath (Join-Path $source 'LICENSE') -Destination (Join-Path $output 'SONY-LDAC-LICENSE.txt')
@@ -29,5 +29,5 @@ if(Test-Path -LiteralPath (Join-Path $source 'NOTICE')){Copy-Item -LiteralPath (
 Copy-Item -LiteralPath (Join-Path $root 'vendor/sony-ldac/README.md') -Destination (Join-Path $output 'SONY-LDAC-SOURCE.txt')
 & git -C $source archive --format=zip "--output=$(Join-Path $output 'sony-ldac-upstream-source.zip')" $revision
 if($LASTEXITCODE){throw 'Could not bundle Sony AOSP source.'}
-Copy-Item -LiteralPath (Join-Path $root 'vendor/sony-ldac/serein_ldac.c') -Destination $output
-Get-Item -LiteralPath (Join-Path $output 'serein-sony-ldac.dll')
+Copy-Item -LiteralPath (Join-Path $root 'vendor/sony-ldac/ecifircas_ldac.c') -Destination $output
+Get-Item -LiteralPath (Join-Path $output 'ecifircas-sony-ldac.dll')

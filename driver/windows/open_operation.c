@@ -6,22 +6,22 @@ static EVT_WDF_REQUEST_CANCEL CancelOpen;
 static void CancelOpen(WDFREQUEST request) {
     // Hand completion to the dispatch thread. Signalling is the last access
     // through request, including when UnmarkCancelable reports STATUS_CANCELLED.
-    KeSetEvent(&OpenLdacGetOperation(request)->Cancel, IO_NO_INCREMENT, FALSE);
+    KeSetEvent(&EcifircasGetOperation(request)->Cancel, IO_NO_INCREMENT, FALSE);
 }
 
-NTSTATUS OpenLdacBeginOpen(WDFREQUEST request) {
-    KeInitializeEvent(&OpenLdacGetOperation(request)->Cancel, NotificationEvent, FALSE);
+NTSTATUS EcifircasBeginOpen(WDFREQUEST request) {
+    KeInitializeEvent(&EcifircasGetOperation(request)->Cancel, NotificationEvent, FALSE);
     return WdfRequestMarkCancelableEx(request, CancelOpen);
 }
 
-BOOLEAN OpenLdacEndOpen(WDFREQUEST request) {
+BOOLEAN EcifircasEndOpen(WDFREQUEST request) {
     if (WdfRequestUnmarkCancelable(request) != STATUS_CANCELLED) return FALSE;
-    KeWaitForSingleObject(&OpenLdacGetOperation(request)->Cancel, Executive, KernelMode, FALSE, NULL);
+    KeWaitForSingleObject(&EcifircasGetOperation(request)->Cancel, Executive, KernelMode, FALSE, NULL);
     return TRUE;
 }
 
-NTSTATUS OpenLdacWaitOpen(WDFREQUEST request, KEVENT *event) {
-    void *objects[] = {&OpenLdacGetOperation(request)->Cancel, event};
+NTSTATUS EcifircasWaitOpen(WDFREQUEST request, KEVENT *event) {
+    void *objects[] = {&EcifircasGetOperation(request)->Cancel, event};
     NTSTATUS wait = KeWaitForMultipleObjects(2, objects, WaitAny, Executive, KernelMode, FALSE, NULL, NULL);
     return wait == STATUS_WAIT_1 ? STATUS_SUCCESS : STATUS_CANCELLED;
 }
@@ -67,9 +67,9 @@ static NTSTATUS ChildStatus(void *opaque) {
     return WdfRequestGetStatus(((OpenChild *)opaque)->Request);
 }
 
-NTSTATUS OpenLdacSubmitOpen(WDFIOTARGET target, WDFREQUEST parent, void *brb, ULONG size) {
+NTSTATUS EcifircasSubmitOpen(WDFIOTARGET target, WDFREQUEST parent, void *brb, ULONG size) {
     OpenChild child = {0};
-    child.Cancel = &OpenLdacGetOperation(parent)->Cancel;
+    child.Cancel = &EcifircasGetOperation(parent)->Cancel;
     child.Target = target;
     KeInitializeEvent(&child.Done, NotificationEvent, FALSE);
 
@@ -83,7 +83,7 @@ NTSTATUS OpenLdacSubmitOpen(WDFIOTARGET target, WDFREQUEST parent, void *brb, UL
     if (NT_SUCCESS(status)) status = WdfIoTargetFormatRequestForInternalIoctlOthers(
         target, child.Request, IOCTL_INTERNAL_BTH_SUBMIT_BRB, memory, NULL, NULL, NULL, NULL, NULL);
     if (NT_SUCCESS(status)) {
-        static const OpenLdacChildIo io = {ChildCancelled, SendChild, WaitChild, CancelAndDrainChild, ChildStatus};
+        static const EcifircasChildIo io = {ChildCancelled, SendChild, WaitChild, CancelAndDrainChild, ChildStatus};
         WdfRequestSetCompletionRoutine(child.Request, ChildComplete, &child);
         status = RunOpenChild(&io, &child);
     }

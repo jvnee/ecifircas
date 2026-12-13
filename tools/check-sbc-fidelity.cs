@@ -10,11 +10,11 @@ public static class SbcFidelity {
  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int Encode(IntPtr c,int m,int p,int b,int s,int a,short[] l,short[] r,uint n,byte[] o,uint z);
  public static void Run(string dll,string output) {
   var mod=LoadLibrary(dll);if(mod==IntPtr.Zero)throw new Exception("DLL load failed");
-  var create=(Create)Marshal.GetDelegateForFunctionPointer(GetProcAddress(mod,"openldac_sbc_create"),typeof(Create));
-  var destroy=(Destroy)Marshal.GetDelegateForFunctionPointer(GetProcAddress(mod,"openldac_sbc_destroy"),typeof(Destroy));
-  var encode=(Encode)Marshal.GetDelegateForFunctionPointer(GetProcAddress(mod,"openldac_sbc_encode_v2"),typeof(Encode));
-  int[] modes={1,1,3,2};int[] pools={27,38,51,51};
-  try {for(int test=0;test<4;test++) {var ctx=create();try {using(var f=File.Create(Path.Combine(output,"mode"+modes[test]+"-pool"+pools[test]+".sbc"))){
+  var create=(Create)Marshal.GetDelegateForFunctionPointer(GetProcAddress(mod,"ecifircas_sbc_create"),typeof(Create));
+  var destroy=(Destroy)Marshal.GetDelegateForFunctionPointer(GetProcAddress(mod,"ecifircas_sbc_destroy"),typeof(Destroy));
+  var encode=(Encode)Marshal.GetDelegateForFunctionPointer(GetProcAddress(mod,"ecifircas_sbc_encode_v2"),typeof(Encode));
+  int[] modes={1,1,3,3,2};int[] pools={27,38,51,53,51};
+  try {for(int test=0;test<modes.Length;test++) {var ctx=create();try {using(var f=File.Create(Path.Combine(output,"mode"+modes[test]+"-pool"+pools[test]+".sbc"))){
    short[] l=new short[128],r=new short[128];byte[] data=new byte[1024];
    for(int frame=0;frame<750;frame++) {for(int i=0;i<128;i++){double t=(frame*128+i)/48000.0;l[i]=(short)(2000*Math.Sin(2*Math.PI*440*t));r[i]=(short)(2000*Math.Sin(2*Math.PI*997*t));}
     int bytes=encode(ctx,modes[test],pools[test],16,8,0,l,r,128,data,(uint)data.Length);if(bytes<0)throw new Exception("Encode failed");f.Write(data,0,bytes);

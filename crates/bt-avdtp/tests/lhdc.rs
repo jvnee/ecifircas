@@ -56,6 +56,68 @@ fn lhdc_frame_boundaries_reject_zero_truncated_and_excess_frames() {
     assert!(config.frame_count(&frame.repeat(64)).is_err());
 }
 #[test]
+fn lhdc_formats_use_the_advertised_rate_depth_and_matching_packet_clock() {
+    use bt_avdtp::a2dp::{FixedCodec, RtpStream};
+    let cap = LhdcV5Config::local_capability();
+    let caps = [
+        Capability {
+            category: 1,
+            bytes: &[],
+        },
+        Capability {
+            category: 7,
+            bytes: &cap,
+        },
+    ];
+    for (rate, mask, samples) in [
+        (44_100, 0x20, 240),
+        (48_000, 0x10, 240),
+        (96_000, 4, 480),
+        (192_000, 1, 960),
+    ] {
+        for bits in [16, 24] {
+            let config = LhdcV5Config::select_format(&caps, rate, Some(bits)).unwrap();
+            assert_eq!(
+                (config.rate(), config.bits(), config.samples_per_frame()),
+                (rate, bits, samples)
+            );
+            assert_eq!(config.capability()[8], mask);
+            assert_eq!(config.capability()[9] & 6, if bits == 16 { 4 } else { 2 });
+            let mut frame = vec![0; 252];
+            frame[0] = 125;
+            let mut rtp = RtpStream::new(0, 0, 1);
+            rtp.fixed_packet(FixedCodec::LhdcV5(config), &frame, samples as u32, 440)
+                .unwrap();
+            let next = rtp
+                .fixed_packet(FixedCodec::LhdcV5(config), &frame, samples as u32, 440)
+                .unwrap();
+            assert_eq!(
+                u32::from_be_bytes(next[4..8].try_into().unwrap()),
+                samples as u32
+            );
+        }
+        let mut restricted = cap;
+        restricted[8] = 0x10;
+        let restricted_caps = [
+            Capability {
+                category: 1,
+                bytes: &[],
+            },
+            Capability {
+                category: 7,
+                bytes: &restricted,
+            },
+        ];
+        assert_eq!(
+            LhdcV5Config::select_format(&restricted_caps, rate, None).is_ok(),
+            rate == 48_000
+        );
+    }
+    for (rate, bits) in [(88_200, 24), (192_000, 32), (0, 24)] {
+        assert!(LhdcV5Config::select_format(&caps, rate, Some(bits)).is_err());
+    }
+}
+#[test]
 fn lhdc_rtp_counts_frames_and_preserves_both_sequence_clocks() {
     use bt_avdtp::a2dp::{FixedCodec, RtpStream};
     let config = select(&LhdcV5Config::local_capability()).unwrap();

@@ -1,6 +1,9 @@
 $ErrorActionPreference = 'Stop'
+if(Get-Service -Name 'OpenLDACNativeLab' -ErrorAction SilentlyContinue) {
+    exit 24
+}
 $env:PSModulePath = Join-Path $PSHOME 'Modules'
-$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'OpenLDAC'
+$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Ecifircas'
 $administrators = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
 $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
 $users = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
@@ -9,17 +12,17 @@ $ownerRights = [Security.Principal.SecurityIdentifier]::new('S-1-3-4')
 function Assert-ProtectedDirectory([string]$path) {
     $directory = Get-Item -LiteralPath $path -Force
     if (-not $directory.PSIsContainer -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        throw 'serein runtime path must be an ordinary directory.'
+        throw 'ecifircas runtime path must be an ordinary directory.'
     }
     $acl = $directory.GetAccessControl()
     if (-not $acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $administrators) {
-        throw 'An existing serein directory has unexpected permissions.'
+        throw 'An existing ecifircas directory has unexpected permissions.'
     }
     $allowedRead = [int][Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [int][Security.AccessControl.FileSystemRights]::Synchronize
     foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
         if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference -notin @($administrators, $system) -and
             ([int]$rule.FileSystemRights -band (-bnot $allowedRead))) {
-            throw 'An existing account can change the serein runtime.'
+            throw 'An existing account can change the ecifircas runtime.'
         }
     }
 }
@@ -35,9 +38,13 @@ function New-ProtectedDirectory([string]$path) {
     [IO.Directory]::CreateDirectory($path, $acl) | Out-Null
 }
 
+$failureCode=20
 try {
     if ($runtimeId -notmatch '^runtime-[a-f0-9]{32}$' -or -not $expected.ContainsKey('Session.ps1') -or
-        -not $expected.ContainsKey('BarrotBinding.cs') -or -not $expected.ContainsKey('openldac-engine.exe')) { exit 2 }
+        -not $expected.ContainsKey('BarrotBinding.cs') -or -not $expected.ContainsKey('ecifircas-engine.exe')) { exit 2 }
+    foreach($name in $expected.Keys){
+        if($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$' -or $expected[$name] -notmatch '^[A-Fa-f0-9]{64}$'){exit 2}
+    }
     if (-not [IO.Directory]::Exists($root)) { New-ProtectedDirectory $root }
     Assert-ProtectedDirectory $root
     $runtime = Join-Path $root $runtimeId
@@ -66,8 +73,8 @@ try {
     New-ProtectedDirectory $staging
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
-        foreach ($name in @('Session.ps1','BarrotBinding.cs','OpenLDACBackground.exe','openldac-engine.exe','openldac-sbc.dll','openldac-aptx.dll','openldac-opus.dll','serein-lhdc-v5.dll')) {
-            if (-not $expected.ContainsKey($name)) { continue }
+        foreach ($name in $expected.Keys) {
+            $failureCode=21
             $file = Join-Path $source $name
             $input = [IO.File]::OpenRead($file)
             try {
@@ -78,20 +85,23 @@ try {
             $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')
             if ($digest -ne $expected[$name]) { throw 'Runtime file changed after setup started.' }
             $destination = Join-Path $staging $name
+            $failureCode=22
             [IO.File]::WriteAllBytes($destination, $bytes)
             $fileAcl = [IO.File]::GetAccessControl($destination)
             $fileAcl.SetOwner($administrators)
             [IO.File]::SetAccessControl($destination, $fileAcl)
         }
         if ([IO.Directory]::Exists($runtime)) {
+            $failureCode=23
             # Retain damaged files for recovery. A running process may prevent the rename.
             $previous = Join-Path $root ('damaged-' + [Guid]::NewGuid().ToString('N'))
             [IO.Directory]::Move($runtime, $previous)
         }
+        $failureCode=23
         try { [IO.Directory]::Move($staging, $runtime) }
         catch {
             if ($previous -and -not [IO.Directory]::Exists($runtime)) { [IO.Directory]::Move($previous, $runtime) }
             throw
         }
     } finally { $sha.Dispose() }
-} catch { exit 1 }
+} catch { exit $failureCode }

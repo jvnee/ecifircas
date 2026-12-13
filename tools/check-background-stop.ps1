@@ -16,7 +16,7 @@ $launcherSource = Get-Content -LiteralPath (Join-Path $root 'app/BackgroundPlayb
 # process/argument handling execute unchanged, without running playback or setup.
 $fixtureLiteral = '"' + $fixture.Replace('\','\\').Replace('"','\"') + '"'
 $workerLiteral = '"' + $worker.Replace('\','\\').Replace('"','\"') + '"'
-$launcherSource = $launcherSource.Replace('Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "OpenLDAC"', $fixtureLiteral + ', ""')
+$launcherSource = $launcherSource.Replace('Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Ecifircas"', $fixtureLiteral + ', ""')
 $launcherSource = $launcherSource.Replace('Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe")', $workerLiteral)
 $sourcePath = Join-Path $fixture 'BackgroundPlayback.cs'
 [IO.File]::WriteAllText($sourcePath, $launcherSource)

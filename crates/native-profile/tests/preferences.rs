@@ -63,6 +63,59 @@ fn lhdc_preferences_require_v7_without_reusing_the_sony_backend_id() {
     request[12] = 8;
     assert!(Request::decode(&request).is_none());
 }
+#[test]
+fn lhdc_192_khz_requires_new_protocol_and_cannot_enable_192_khz_ldac() {
+    let settings = Settings {
+        codec: 7,
+        rate: 5,
+        depth: 2,
+        ..Settings::default()
+    };
+    assert_eq!(Settings::decode(settings.encode()), Some(settings));
+    assert_eq!(settings.sample_rate(), Some(192_000));
+    assert_eq!(settings.encode().to_le_bytes()[0], 8);
+    assert_eq!(
+        Settings {
+            codec: 0,
+            ..settings
+        }
+        .encode(),
+        0
+    );
+    let mut request = [0; 24];
+    request[..4].copy_from_slice(b"OLDC");
+    request[4] = 8;
+    request[5] = 1;
+    request[8] = 1;
+    request[10] = 5;
+    request[12] = 7;
+    request[16..].copy_from_slice(&17u64.to_le_bytes());
+    assert!(Request::decode(&request).is_some());
+    request[4] = 7;
+    assert!(Request::decode(&request).is_none());
+    request[4] = 8;
+    request[12] = 0;
+    assert!(Request::decode(&request).is_none());
+}
+
+#[test]
+fn reading_current_192_khz_settings_preserves_the_protocol_version() {
+    use native_profile::playback::Control;
+    let control = Control::default();
+    control.bind(17, || Settings {
+        codec: 7,
+        rate: 5,
+        ..Settings::default()
+    });
+    let reply = control.handle(
+        Request {
+            key: 17,
+            command: Command::Get,
+        },
+        |_, _| panic!("reads never save"),
+    );
+    assert_eq!((reply[4], reply[13], reply[15]), (8, 5, 7));
+}
 
 #[test]
 fn adaptive_ignores_an_isolated_slow_send_but_tracks_recurring_pressure() {
@@ -246,7 +299,11 @@ fn aptx_preferences_preserve_format_bits_and_legacy_requests_stay_bounded() {
                 sbc_override: true,
                 ..Default::default()
             };
-            assert_eq!(Settings::decode(settings.encode()), Some(settings));
+            if codec == 7 && rate == 3 {
+                assert_eq!(settings.encode(), 0); // LHDC has no 88.2 kHz format.
+            } else {
+                assert_eq!(Settings::decode(settings.encode()), Some(settings));
+            }
         }
     }
     let old = Settings::decode(u32::from_le_bytes([4, 12, 0x4c, 1])).unwrap();
@@ -524,4 +581,16 @@ fn control_is_device_scoped_and_applies_only_durable_settings() {
     );
     assert_eq!(&reply[..5], b"OLDR\x04");
     assert_eq!(u64::from_le_bytes(reply[16..24].try_into().unwrap()), 18);
+}
+#[test]
+fn fresh_headphones_start_with_supported_sbc_without_an_override() {
+    let settings = native_profile::playback::Settings::first_connection();
+    assert_eq!(settings.codec, 1);
+    assert_eq!(settings.sbc_bitpool(), Some(27));
+    assert!(!settings.sbc_override);
+    assert!(settings.enabled);
+    assert_eq!(
+        native_profile::playback::Settings::decode(settings.encode()),
+        Some(settings)
+    );
 }

@@ -12,8 +12,8 @@ $tool = (Resolve-Path -LiteralPath $Inf2Cat).Path
 $build = (Resolve-Path -LiteralPath $BuildDirectory).Path
 $output = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
 $stage = (New-Item -ItemType Directory -Path (Join-Path $output ([Guid]::NewGuid().ToString('N')))).FullName
-$cabName = 'OpenLDAC-native-signing.cab'
-$packages = 'OpenLdacProfileProbe', 'OpenLdacRender'
+$cabName = 'Ecifircas-native-signing.cab'
+$packages = 'EcifircasProfileProbe', 'EcifircasRender'
 $extensions = 'inf', 'sys', 'pdb', 'cat'
 $makecab = Join-Path ([Environment]::SystemDirectory) 'makecab.exe'
 

@@ -21,14 +21,15 @@ internal static class SetupRunner {
         if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0) throw new IOException("Setup refuses redirected directories.");
     }
     public static int Run(string action,string token) {
+        bool mode=action=="SuspendNative" || action=="ResumeNative";
         string program=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         OrdinaryDirectory(program);
-        string parent=Path.Combine(program,"serein Setup-"+Guid.NewGuid().ToString("N"));
+        string parent=Path.Combine(program,"ecifircas Setup-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(parent,ProtectedAcl());
         string stage=Path.Combine(parent,Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage,ProtectedAcl());
         try {
-            using(Stream payload=Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
+            using(Stream payload=Assembly.GetExecutingAssembly().GetManifestResourceStream(mode?"mode.zip":"payload.zip"))
             using(var zip=new ZipArchive(payload,ZipArchiveMode.Read)) {
                 foreach(var entry in zip.Entries) {
                     string destination=Path.GetFullPath(Path.Combine(stage,entry.FullName));
@@ -37,7 +38,7 @@ internal static class SetupRunner {
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)); entry.ExtractToFile(destination,false);
                 }
             }
-            string logRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"OpenLDAC");
+            string logRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"Ecifircas");
             if(!Directory.Exists(logRoot)) Directory.CreateDirectory(logRoot,ProtectedAcl());
             OrdinaryDirectory(logRoot);
             var logAcl=Directory.GetAccessControl(logRoot);
@@ -55,8 +56,9 @@ internal static class SetupRunner {
                 string log=stdout.Result+Environment.NewLine+stderr.Result;
                 string path=Path.Combine(logRoot,"setup-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".txt");
                 using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write)) using(var writer=new StreamWriter(file)) writer.Write(log);
-                if(process.ExitCode!=0) MessageBox.Show(log.Length>5000?log.Substring(log.Length-5000):log,"serein setup");
-                else MessageBox.Show(action=="install"?"Installed. Choose Headphones (serein Audio) in Windows Sound. Restart Windows if requested in the setup log.":action=="remove"?"Native playback removed. Restart Windows to finish restoring audio.":log,"serein");
+                if(process.ExitCode!=0 && !mode) MessageBox.Show(log.Length>5000?log.Substring(log.Length-5000):log,"ecifircas setup");
+                else if(action!="SuspendNative" && action!="ResumeNative")MessageBox.Show(action=="install"?"Installed. Choose Headphones (ecifircas Audio) in Windows Sound. Restart Windows if requested in the setup log.":action=="remove"?"Native playback removed. Restart Windows to finish restoring audio.":log,"ecifircas");
+                if(process.ExitCode!=0 && mode){if(log.IndexOf("restart",StringComparison.OrdinalIgnoreCase)>=0)return 33;if(log.IndexOf("Install native playback",StringComparison.OrdinalIgnoreCase)>=0)return 32;if(log.IndexOf("Reconnect the configured",StringComparison.OrdinalIgnoreCase)>=0 || log.IndexOf("Restore Windows Bluetooth",StringComparison.OrdinalIgnoreCase)>=0)return 36;return 34;}
                 return process.ExitCode;
             }
         } finally {

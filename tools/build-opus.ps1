@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string] $OutputDirectory, [string] $Zig = $env:OPENLDAC_ZIG)
+param([Parameter(Mandatory)][string] $OutputDirectory, [string] $Zig = $env:ECIFIRCAS_ZIG)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Zig) { $Zig = (Get-Command zig.exe -ErrorAction Stop).Source }
@@ -30,7 +30,7 @@ foreach ($entry in @(@('opus_sources.mk','OPUS_SOURCES'), @('opus_sources.mk','O
     }
 }
 $includes = @('', 'include', 'celt', 'silk', 'silk/float') | ForEach-Object { '-I' + (Join-Path $source $_) }
-& $Zig cc -target x86_64-windows-gnu -shared -O2 -s -DOPUS_BUILD -DDLL_EXPORT -DUSE_ALLOCA '-DPACKAGE_VERSION="1.6.1"' @includes @sources (Join-Path $root 'vendor/opus/openldac.c') -o (Join-Path $output 'openldac-opus.dll')
+& $Zig cc -target x86_64-windows-gnu -shared -O2 -s -DOPUS_BUILD -DDLL_EXPORT -DUSE_ALLOCA '-DPACKAGE_VERSION="1.6.1"' @includes @sources (Join-Path $root 'vendor/opus/ecifircas.c') -o (Join-Path $output 'ecifircas-opus.dll')
 if ($LASTEXITCODE) { throw 'Opus encoder build failed.' }
 Copy-Item -LiteralPath (Join-Path $source 'COPYING') -Destination (Join-Path $output 'LICENSE-opus.txt')
-Get-Item -LiteralPath (Join-Path $output 'openldac-opus.dll')
+Get-Item -LiteralPath (Join-Path $output 'ecifircas-opus.dll')

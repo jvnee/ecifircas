@@ -18,6 +18,7 @@ internal static class CheckDesktopCompanion {
                 return 1;
             }
         }
+        Assert(DesktopChecks.Run()==0);
         DesktopOptionChecks.Run();
         StabilityTunerChecks.Run();
         Assert(ReleaseUpdates.IsNewer("v0.1.0-preview.10", "0.1.0-preview.4"));
@@ -53,7 +54,7 @@ internal static class CheckDesktopCompanion {
         CheckCompatibilityReport();
         if (args.Length == 1 && File.Exists(args[0])) CheckView(args[0]);
         if (args.Length == 1 && args[0] == "--live") {
-            var headset = OpenLdacDeviceSetup.BoundHeadset();
+            var headset = EcifircasDeviceSetup.BoundHeadset();
             Console.WriteLine(headset == null ? "No native headset is configured." :
                 "Configured headset: connected=" + HeadphoneBattery.Connected(headset.Instance) +
                 "; Windows battery=" + (HeadphoneBattery.Read(headset.Instance).ToString() ?? "unavailable"));
@@ -76,9 +77,9 @@ internal static class CheckDesktopCompanion {
         Assert(quality[1].IsChecked == true && !quality[1].IsEnabled);
         reply.Preferences = saved.Copy(); panel.Update(reply, false, null);
         var rates = (TextBlock[])typeof(PlaybackPanel).GetField("qualityRates", flags).GetValue(panel);
-        panel.Update(reply, false, null, 48000); Assert(rates[1].Text == "990" && rates[2].Text == "660");
-        panel.Update(reply, false, null, 44100); Assert(rates[1].Text == "909" && rates[2].Text == "606");
-        panel.Update(reply, false, null); Assert(rates[1].Text == "909/990");
+        panel.Update(reply, false, null, 48000); Assert(rates[1].Text == "990 kbps" && rates[2].Text == "660 kbps");
+        panel.Update(reply, false, null, 44100); Assert(rates[1].Text == "909 kbps" && rates[2].Text == "606 kbps");
+        panel.Update(reply, false, null); Assert(rates[1].Text == "909/990 kbps");
         latency[2].IsChecked = true;
         Assert(saves == 2 && saved.Mode == 1 && saved.Latency == 2);
         reply.Preferences = saved.Copy(); panel.Update(reply, false, null);
@@ -184,8 +185,10 @@ internal static class CheckDesktopCompanion {
     static void CheckView(string path) {
         Window window;
         using (var stream = File.OpenRead(path)) window = (Window)XamlReader.Load(stream);
+        DesktopTheme.Attach(window); DesktopMotion.Reduced=true;
         var companion = new DesktopCompanion(window, () => true, null, true);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        window.ShowActivated=false;window.ShowInTaskbar=false;window.Opacity=0;window.Show();window.Hide();
         var type = typeof(DesktopCompanion);
         Assert(((System.Windows.Forms.NotifyIcon)type.GetField("tray", flags).GetValue(companion)).ContextMenuStrip == null);
         var sample = PlaybackStatus.Parse("Native LDAC: 990.2 kbps codec payload over 3.0 s, 563 packets, 0 underruns, 0 buffer clock resets, 1.7 ms peak lateness, 1.2 ms peak send. Format: 48000 Hz stereo.", DateTime.UtcNow);
@@ -209,17 +212,17 @@ internal static class CheckDesktopCompanion {
         Assert(System.Windows.Automation.AutomationProperties.GetName((Border)window.FindName("BatteryBadge")).Contains("90 percent"));
         sample.MeasuredAt = DateTime.UtcNow.AddMinutes(-1);
         paint.Invoke(companion, null);
-        Assert(((TextBlock)window.FindName("MeasuredRate")).Text == "—");
+        Assert(((TextBlock)window.FindName("MeasuredRate")).Text == "-");
         sample.MeasuredAt = DateTime.UtcNow;
         type.GetField("nativeReady", flags).SetValue(companion, false);
         paint.Invoke(companion, null);
-        Assert(((TextBlock)window.FindName("MeasuredRate")).Text == "—");
+        Assert(((TextBlock)window.FindName("MeasuredRate")).Text == "-");
         Assert(((TextBlock)window.FindName("State")).Text.Contains("needs recovery"));
         type.GetField("connected", flags).SetValue(companion, false);
         type.GetField("battery", flags).SetValue(companion, null);
         paint.Invoke(companion, null);
-        Assert(((TextBlock)window.FindName("CurrentCodec")).Text == "—");
-        Assert(((TextBlock)window.FindName("BatteryValue")).Text == "—");
+        Assert(((TextBlock)window.FindName("CurrentCodec")).Text == "-");
+        Assert(((TextBlock)window.FindName("BatteryValue")).Text == "-");
         // Exercise the actual shared flyout with an explicit test snapshot.
         type.GetField("polling", flags).SetValue(companion, true);
         type.GetField("controls", flags).SetValue(companion, new PlaybackControlReply {
@@ -287,8 +290,8 @@ internal static class CheckDesktopCompanion {
         Assert(PlaybackStatus.Parse(line.Replace("Native LDAC:","Native aptX:"),now).Codec=="aptX");
         Assert(!sample.Current(now)); // A stopped service cannot have live telemetry.
         sample.ServiceRunning = true;
-        Assert(sample.Current(now) && sample.Rate(now) != "—");
-        Assert(!sample.Current(now.AddSeconds(13)) && sample.Rate(now.AddSeconds(13)) == "—");
+        Assert(sample.Current(now) && sample.Rate(now) != "-");
+        Assert(!sample.Current(now.AddSeconds(13)) && sample.Rate(now.AddSeconds(13)) == "-");
         Assert(!sample.Current(now.AddSeconds(-10)));
         Assert(PlaybackStatus.Parse(line.Replace("990.2", "NaN"), now) == null);
         Assert(PlaybackStatus.Parse(line.Replace("990.2", "999999"), now) == null);

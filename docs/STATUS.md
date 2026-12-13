@@ -1,7 +1,8 @@
 # Build status
 
-The public download is `v0.1.0-preview.4`. New playback and interface changes are
-being tested locally before replacing that release's installer.
+The current release is `v0.1.0-preview.5` for Windows 11 x64. It includes the
+updated desktop and native clock-recovery correction. Experimental codecs and
+new hardware combinations still need receiver checks.
 
 ## Native playback
 
@@ -13,7 +14,7 @@ The published native path uses the 990 kbps preset. It has been tested at
 48 kHz stereo with a WH-1000XM5 and UGREEN Barrot `33FA:0010` adapter on one PC.
 LDAC remains lossy at this preset.
 
-| Local acceptance check | Result |
+| Acceptance history | Result |
 | --- | --- |
 | Continuous playback | Steady after capture buffering and scheduling fixes |
 | Windows volume and mute | Passed |
@@ -24,16 +25,17 @@ LDAC remains lossy at this preset.
 | Windows sleep/resume | Playback returned automatically and stayed steady |
 | Battery display | Windows reported 90%; the value appeared inside the icon |
 | Updated diagnostics service | Steady playback confirmed after its restart |
+| Latest clock-recovery runtime | Two 45-second checks; 91 matching windows, no new loss/reset counters; clear, steady listening |
 
 These results cover the local acceptance build. A fresh installation on another
 PC and testing with other headphones and adapters remain open. Profile rebinding
 also needs a separate acceptance check. Earlier builds passed power-on reconnect
 and playback after reboot; those results do not replace testing the latest build.
 
-## Interface changes under test
+## Desktop controls
 
 The native app shows the configured headphones, Windows battery report and
-measured codec throughput. Throughput comes from completed three-second windows;
+measured codec throughput. Throughput comes from completed one-second windows;
 stale readings clear instead of remaining on screen. Battery updates depend on
 what the device reports to Windows. A missing value appears as unavailable.
 
@@ -63,7 +65,8 @@ to reproduce a hands-free codec.
 
 ## Source checks
 
-The workspace's 117 Rust tests, strict Clippy checks and formatting checks passed.
+All 232 Rust tests passed in default and release modes. Doc tests and Clippy
+with warnings denied passed. The original test/check files were preserved.
 Windows checks cover recovery, runtime integrity, device identity, battery
 matching, stale measurements, UI state and tray cleanup. GitHub runs the checks
 on each push.

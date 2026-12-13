@@ -59,7 +59,7 @@ pub struct AudioSession<T: L2capLink> {
     aac_config_interval: u8,
     aac_complete_only: bool,
     aptx: Option<bool>,
-    lhdc_requested: bool,
+    lhdc_requested: Option<(u32, Option<u8>)>,
     lhdc: Option<bt_avdtp::lhdc::LhdcV5Config>,
 }
 pub type LdacSession<T> = AudioSession<T>;
@@ -72,7 +72,7 @@ impl<T: L2capLink> AudioSession<T> {
     }
 
     pub fn prepare(link: T, rate: Rate, quality: Quality) -> io::Result<Self> {
-        Self::prepare_inner(link, rate, quality, None, false, 0, None, false)
+        Self::prepare_inner(link, rate, quality, None, false, 0, None, None)
     }
     pub fn prepare_sbc(link: T, options: SbcOptions) -> io::Result<Self> {
         Self::prepare_inner(
@@ -83,7 +83,7 @@ impl<T: L2capLink> AudioSession<T> {
             false,
             0,
             None,
-            false,
+            None,
         )
     }
     pub fn prepare_sbc_xq(link: T, options: SbcOptions) -> io::Result<Self> {
@@ -95,7 +95,7 @@ impl<T: L2capLink> AudioSession<T> {
             true,
             0,
             None,
-            false,
+            None,
         )
     }
     pub fn prepare_aac(link: T) -> io::Result<Self> {
@@ -116,7 +116,7 @@ impl<T: L2capLink> AudioSession<T> {
             false,
             maximum,
             None,
-            false,
+            None,
         )
     }
     pub fn prepare_aptx(link: T, hd: bool) -> io::Result<Self> {
@@ -128,10 +128,13 @@ impl<T: L2capLink> AudioSession<T> {
             false,
             0,
             Some(hd),
-            false,
+            None,
         )
     }
     pub fn prepare_lhdcv5(link: T) -> io::Result<Self> {
+        Self::prepare_lhdcv5_format(link, 48_000, None)
+    }
+    pub fn prepare_lhdcv5_format(link: T, rate: u32, bits: Option<u8>) -> io::Result<Self> {
         Self::prepare_inner(
             link,
             Rate::Hz48000,
@@ -140,7 +143,7 @@ impl<T: L2capLink> AudioSession<T> {
             false,
             0,
             None,
-            true,
+            Some((rate, bits)),
         )
     }
     pub fn lhdc_config(&self) -> Option<bt_avdtp::lhdc::LhdcV5Config> {
@@ -153,7 +156,7 @@ impl<T: L2capLink> AudioSession<T> {
             .or_else(|| self.lhdc.map(FixedCodec::LhdcV5))
     }
     fn media_header_len(&self) -> usize {
-        if self.lhdc_requested {
+        if self.lhdc_requested.is_some() {
             return 14;
         }
         match self.aptx {
@@ -207,7 +210,7 @@ impl<T: L2capLink> AudioSession<T> {
         sbc_xq: bool,
         aac_maximum: u32,
         aptx: Option<bool>,
-        lhdc_requested: bool,
+        lhdc_requested: Option<(u32, Option<u8>)>,
     ) -> io::Result<Self> {
         let mut session = Self {
             link,
@@ -231,7 +234,7 @@ impl<T: L2capLink> AudioSession<T> {
             lhdc_requested,
             lhdc: None,
         };
-        if lhdc_requested {
+        if lhdc_requested.is_some() {
             session
                 .source
                 .advertise_codec(&bt_avdtp::lhdc::LhdcV5Config::local_capability())
@@ -301,8 +304,10 @@ impl<T: L2capLink> AudioSession<T> {
                     continue;
                 };
                 config.capability()
-            } else if self.lhdc_requested {
-                let Ok(config) = bt_avdtp::lhdc::LhdcV5Config::select(&capabilities) else {
+            } else if let Some((rate, bits)) = self.lhdc_requested {
+                let Ok(config) =
+                    bt_avdtp::lhdc::LhdcV5Config::select_format(&capabilities, rate, bits)
+                else {
                     continue;
                 };
                 self.lhdc = Some(config);
@@ -331,7 +336,9 @@ impl<T: L2capLink> AudioSession<T> {
             let media = self.link.open(Channel::Media)?;
             validate_mtu(media)?;
             self.media_mtu = media.send;
-            if self.lhdc_requested && self.media_mtu < bt_avdtp::lhdc::LhdcV5Config::MIN_MEDIA_MTU {
+            if self.lhdc_requested.is_some()
+                && self.media_mtu < bt_avdtp::lhdc::LhdcV5Config::MIN_MEDIA_MTU
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
                     "LHDC V5 requires a media MTU of at least 314 bytes",
@@ -366,7 +373,7 @@ impl<T: L2capLink> AudioSession<T> {
                 "the headset did not advertise {} stereo at {} Hz",
                 if self.aac_requested {
                     "AAC-LC"
-                } else if self.lhdc_requested {
+                } else if self.lhdc_requested.is_some() {
                     "LHDC V5"
                 } else if let Some(hd) = self.aptx {
                     if hd { "aptX HD" } else { "aptX" }
@@ -436,16 +443,37 @@ impl<T: L2capLink> AudioSession<T> {
         if self.aac.is_some() {
             return 1;
         }
+        if let Some(config) = self.sbc_for_quality(quality) {
+            return self.sbc_packet_frames(config);
+        }
         (usize::from(self.media_mtu).saturating_sub(self.media_header_len())
             / self
-                .sbc_for_quality(quality)
-                .map(FixedCodec::Sbc)
-                .or_else(|| self.fixed_config())
+                .fixed_config()
                 .map_or(quality.frame_bytes(), |config| config.frame_bytes()))
         .clamp(1, 2)
     }
+    /// Live SBC bitpool changes alter frame length without changing the quality tier.
+    pub fn encoded_frames_per_packet(&self, first: &[u8], quality: Quality) -> usize {
+        self.sbc.zip(first.get(2)).map_or_else(
+            || self.frames_per_packet(quality),
+            |(base, &pool)| self.sbc_packet_frames(base.with_bitpool(pool)),
+        )
+    }
+    fn sbc_packet_frames(&self, config: SbcConfig) -> usize {
+        // Keep a batch within 20 ms and a 2-DH5-sized L2CAP packet (679 bytes
+        // including its four-byte header). This reduces small host writes without
+        // forcing a large batch across multiple controller packets.
+        let bytes = usize::from(self.media_mtu.min(675)).saturating_sub(self.media_header_len());
+        let duration_limit = 960 / config.samples_per_frame(); // SBC is 48 kHz here.
+        (bytes / config.frame_bytes()).clamp(1, duration_limit.min(15))
+    }
     pub fn can_batch(&self, bytes: usize) -> bool {
-        self.aac.is_none() && bytes + self.media_header_len() <= usize::from(self.media_mtu)
+        let mtu = if self.sbc.is_some() {
+            self.media_mtu.min(675)
+        } else {
+            self.media_mtu
+        };
+        self.aac.is_none() && bytes + self.media_header_len() <= usize::from(mtu)
     }
     pub fn sbc_payload_capacity(&self) -> usize {
         usize::from(self.media_mtu).saturating_sub(RTP_AND_LDAC_HEADER_LEN)
@@ -607,7 +635,8 @@ impl<T: L2capLink> AudioSession<T> {
                 )
                 .map_err(protocol_error)?
         } else if let Some(config) = self.lhdc {
-            let samples = u32::from(config.frame_count(encoded).map_err(protocol_error)?) * 240;
+            let samples = u32::from(config.frame_count(encoded).map_err(protocol_error)?)
+                * config.samples_per_frame() as u32;
             self.rtp
                 .fixed_packet(FixedCodec::LhdcV5(config), encoded, samples, self.media_mtu)
                 .map_err(protocol_error)?

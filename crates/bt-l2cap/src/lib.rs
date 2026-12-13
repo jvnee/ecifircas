@@ -220,6 +220,17 @@ impl Channel {
         params: &[u8],
         primary: bool,
     ) -> Result<Option<Vec<u8>>, Error> {
+        // Identifiers are scoped to pending requests, but multiple channels can
+        // independently wrap to the same value. Match the response CID before
+        // letting a channel consume it or reject another channel's response.
+        let response_cid = match code {
+            CONNECT_RESPONSE | DISCONNECT_RESPONSE => params.get(2..4),
+            CONFIGURE_RESPONSE => params.get(..2),
+            _ => None,
+        };
+        if response_cid.is_some_and(|cid| word(cid[0], cid[1]) != self.local) {
+            return Ok(None);
+        }
         if matches!(code, CONFIGURE | DISCONNECT) {
             let [low, high, ..] = params else {
                 return Err(Error::Length);
@@ -293,11 +304,46 @@ impl Channel {
             (
                 CONFIGURE,
                 State::Configuring {
-                    remote, pending, ..
+                    remote,
+                    pending,
+                    remote_mtu,
                 },
             ) => {
                 let options = config(params, self.local, 4)?;
-                let requested = match parse_options(options) {
+                let requested =
+                    match parse_options_with_default(options, remote_mtu.unwrap_or(DEFAULT_MTU)) {
+                        Ok(mtu) if mtu >= MIN_MTU => mtu,
+                        Ok(_) => {
+                            return command(
+                                CONFIGURE_RESPONSE,
+                                id,
+                                &words(&[remote, 0, 1]),
+                                &mtu_option(MIN_MTU),
+                            )
+                            .map(Some);
+                        }
+                        Err(OptionError::Unknown(option)) => {
+                            return command(
+                                CONFIGURE_RESPONSE,
+                                id,
+                                &words(&[remote, 0, 3]),
+                                option,
+                            )
+                            .map(Some);
+                        }
+                        Err(OptionError::Malformed) => return Err(Error::Length),
+                    };
+                self.finish_configuration(remote, pending, Some(requested));
+                command(
+                    CONFIGURE_RESPONSE,
+                    id,
+                    &words(&[remote, 0, 0]),
+                    &mtu_option(requested),
+                )?
+            }
+            (CONFIGURE, State::Open { remote, mtu }) => {
+                let options = config(params, self.local, 4)?;
+                let requested = match parse_options_with_default(options, mtu) {
                     Ok(mtu) if mtu >= MIN_MTU => mtu,
                     Ok(_) => {
                         return command(
@@ -314,13 +360,29 @@ impl Channel {
                     }
                     Err(OptionError::Malformed) => return Err(Error::Length),
                 };
-                self.finish_configuration(remote, pending, Some(requested));
-                command(
+                // Reconfiguration is two-way even when our own limits stay the
+                // same. Stop data until the peer acknowledges our request.
+                let request_id = self.allocate_id();
+                self.state = State::Configuring {
+                    remote,
+                    pending: Some(request_id),
+                    remote_mtu: Some(requested),
+                };
+                let response = command(
                     CONFIGURE_RESPONSE,
                     id,
                     &words(&[remote, 0, 0]),
                     &mtu_option(requested),
-                )?
+                )?;
+                let request = command(
+                    CONFIGURE,
+                    request_id,
+                    &words(&[remote, 0]),
+                    &mtu_option(self.negotiated_mtu),
+                )?;
+                let mut payload = response[4..].to_vec();
+                payload.extend_from_slice(&request[4..]);
+                encode_frame(SIGNALLING, &payload)?
             }
             (
                 CONFIGURE_RESPONSE,
@@ -340,7 +402,7 @@ impl Channel {
                     if mtu < MIN_MTU {
                         return Err(Error::Mtu);
                     }
-                    self.negotiated_mtu = self.receive_mtu.min(mtu);
+                    self.negotiated_mtu = self.negotiated_mtu.min(mtu);
                 }
                 self.finish_configuration(remote, None, remote_mtu);
                 return Ok(None);
@@ -412,7 +474,14 @@ enum OptionError<'a> {
     Unknown(&'a [u8]),
 }
 
-fn parse_options(mut remaining: &[u8]) -> Result<u16, OptionError<'_>> {
+fn parse_options(remaining: &[u8]) -> Result<u16, OptionError<'_>> {
+    parse_options_with_default(remaining, DEFAULT_MTU)
+}
+
+fn parse_options_with_default(
+    mut remaining: &[u8],
+    previous_mtu: u16,
+) -> Result<u16, OptionError<'_>> {
     let mut mtu = None;
     while !remaining.is_empty() {
         let [kind, size, ..] = remaining else {
@@ -429,7 +498,7 @@ fn parse_options(mut remaining: &[u8]) -> Result<u16, OptionError<'_>> {
         }
         remaining = next;
     }
-    Ok(mtu.unwrap_or(DEFAULT_MTU))
+    Ok(mtu.unwrap_or(previous_mtu))
 }
 
 fn word(low: u8, high: u8) -> u16 {
