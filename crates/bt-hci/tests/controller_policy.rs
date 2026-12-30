@@ -18,7 +18,7 @@ fn controller_catalog_is_unique_and_every_entry_has_a_family() {
         assert!(id.family().is_some());
         count += 1;
     }
-    assert_eq!(count, 25);
+    assert_eq!(count, 37);
     assert_eq!(
         UsbIdentity {
             vendor: 0x13d3,
@@ -127,5 +127,29 @@ fn hci_interface_requires_primary_class_and_all_unique_audio_endpoints() {
         let mut bad = endpoints;
         bad[1].packet_size = size;
         assert!(usb_profile::validate(0, 0, [0xe0, 1, 1], &bad).is_err());
+    }
+}
+
+#[test]
+fn checks_hci_version_before_streaming_on_additional_controllers() {
+    let mut info = LocalVersion {
+        hci_version: 9,
+        hci_revision: 1,
+        lmp_version: 9,
+        manufacturer: 15,
+        lmp_subversion: 1,
+    };
+    for (family, manufacturer) in [
+        (Family::Broadcom, 15),
+        (Family::MediaTek, 70),
+        (Family::Atheros, 69),
+        (Family::Qualcomm, 29),
+        (Family::Rtl8761c, 93),
+        (Family::Actions, 1),
+    ] {
+        info.manufacturer = manufacturer;
+        assert!(family.accepts_standard_hci(&info));
+        info.manufacturer = 0xffff;
+        assert!(!family.accepts_standard_hci(&info));
     }
 }

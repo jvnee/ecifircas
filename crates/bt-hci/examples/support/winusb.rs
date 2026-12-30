@@ -686,6 +686,12 @@ pub fn probe(
             }
             Command::ReadLocalVersion => {
                 let version = reply.local_version().map_err(show_error)?;
+                if identity
+                    .family()
+                    .is_some_and(|family| !family.accepts_standard_hci(&version))
+                {
+                    return Err("The adapter did not report a matching Bluetooth controller version. Restore Windows Bluetooth and use native playback.".into());
+                }
                 if identity.family().is_some_and(|family| {
                     family.realtek_minimum_version().is_some()
                         && !family.retained_patch_candidate(&version)

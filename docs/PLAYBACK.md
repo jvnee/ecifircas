@@ -1,9 +1,6 @@
 # Playback settings
 
-These controls are in the local development build. The published preview.4
-installer still uses the fixed 990 kbps preset. Changing these settings requires
-the updated desktop app and playback service; it does not require a new kernel
-driver. Installation and driver-signing requirements remain unchanged.
+Choose a codec on the playback page. Start with Automatic for LDAC. If music cuts out, try Balanced before changing the buffer.
 
 ## Sound quality
 

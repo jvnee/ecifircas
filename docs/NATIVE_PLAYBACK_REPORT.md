@@ -13,8 +13,7 @@ Sony WH-1000XM5. The owner approved diagnostic driver testing on the mini PC.
   tone submitted 1,500 LDAC frames and was confirmed audible.
 - The native background service played Windows music from Headphones
   (ecifircas Audio) with the desktop app closed.
-- After packet batching and pacing changes, the listener reported steady
-  playback and good sound. Windows volume and mute both controlled the XM5.
+- After packet batching and pacing changes, playback sounded clear and steady. Windows volume and mute both controlled the XM5.
 
 ## Timing results
 
@@ -61,11 +60,11 @@ by grouping frames. LDAC itself remains a lossy codec at every preset.
 
 ## Reconnect test
 
-The first power-cycle test connected without music. Restarting only the profile did not recover it; restarting the Windows radio did. The driver now queues passive channel cleanup directly from the remote-disconnect indication. With version 0.0.14.0, both close BRBs returned success at 23:19:35, negotiation restarted at 23:19:39, and the listener confirmed music returned without opening the app or touching Windows. The following ten-second window measured 990.1 kbps with zero underruns and zero buffer clock resets.
+The first power-cycle test connected without music. Restarting only the profile did not recover it; restarting the Windows radio did. The driver now queues passive channel cleanup directly from the remote-disconnect indication. With version 0.0.14.0, both close BRBs returned success at 23:19:35, negotiation restarted at 23:19:39, and music returned without opening the app or touching Windows. The following ten-second window measured 990.1 kbps with zero underruns and zero buffer clock resets.
 
 ## Still to verify
 
-The listener confirmed playback after restarting Windows, signing in, and turning the XM5 on with the app closed. One headset power-cycle test also passed. Repeated reconnects, sleep/resume,
+Music resumed after restarting Windows, signing in and turning the XM5 on with the app closed. One headset power-cycle test also passed. Repeated reconnects, sleep/resume,
 long-running playback, other rates and other adapters/headsets are not yet
 accepted. The kernel packages are locally test-signed, not Microsoft release
 signed. After the reconnect passed, both kernel services were enabled for Plug and Play startup and the native service kept on automatic start for the reboot test, which passed. Service registration by itself

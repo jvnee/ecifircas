@@ -86,3 +86,30 @@ fn status_result<T>(status: u8, value: T) -> Result<T, EventError> {
     }
     Ok(value)
 }
+
+/// Read the controller's current BR/EDR hopping map without changing it.
+pub struct ReadAfhMap(pub u16);
+
+impl ReadAfhMap {
+    pub fn packet(&self) -> [u8; 5] {
+        let [low, high] = self.0.to_le_bytes();
+        [6, 0x14, 2, low, high]
+    }
+
+    pub fn response(&self, event: &[u8]) -> Option<Result<Option<[u8; 10]>, EventError>> {
+        match event {
+            [0x0e, 17, _, 6, 0x14, 0, low, high, mode, bytes @ ..]
+                if u16::from_le_bytes([*low, *high]) == self.0 && bytes.len() == 10 =>
+            {
+                match mode {
+                    0 => Some(Ok(None)),
+                    1 if bytes[9] & 0x80 == 0 => Some(Ok(Some(bytes.try_into().ok()?))),
+                    _ => None,
+                }
+            }
+            [0x0e, _, _, 6, 0x14, status @ 1..=255, ..]
+            | [0x0f, 4, status @ 1..=255, _, 6, 0x14] => Some(Err(EventError::Status(*status))),
+            _ => None,
+        }
+    }
+}

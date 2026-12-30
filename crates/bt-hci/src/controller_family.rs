@@ -11,8 +11,29 @@ pub enum Family {
     Rtl8852a,
     Rtl8852b,
     Rtl8852c,
+    Rtl8761c,
+    Actions,
+    Broadcom,
+    Qualcomm,
+    Atheros,
+    MediaTek,
 }
 impl Family {
+    pub fn accepts_standard_hci(self, version: &LocalVersion) -> bool {
+        let manufacturer_ok = match self {
+            Self::Rtl8761c => version.manufacturer == 0x005d,
+            Self::Broadcom => version.manufacturer == 0x000f,
+            Self::Qualcomm | Self::Atheros => matches!(version.manufacturer, 0x001d | 0x0045),
+            Self::MediaTek => version.manufacturer == 0x0046,
+            Self::Actions => !matches!(version.manufacturer, 0xffff),
+            _ => return true,
+        };
+        manufacturer_ok
+            && (6..=15).contains(&version.hci_version)
+            && (6..=15).contains(&version.lmp_version)
+            && !matches!(version.lmp_subversion, 0 | 0xffff)
+    }
+
     pub fn realtek_minimum_version(self) -> Option<u8> {
         match self {
             Self::Rtl8821c => Some(8),
@@ -59,6 +80,12 @@ impl UsbIdentity {
                     "rtl8852a" => Some(Family::Rtl8852a),
                     "rtl8852b" => Some(Family::Rtl8852b),
                     "rtl8852c" => Some(Family::Rtl8852c),
+                    "rtl8761c" => Some(Family::Rtl8761c),
+                    "actions" => Some(Family::Actions),
+                    "broadcom" => Some(Family::Broadcom),
+                    "qualcomm" => Some(Family::Qualcomm),
+                    "atheros" => Some(Family::Atheros),
+                    "mediatek" => Some(Family::MediaTek),
                     _ => None,
                 }
             })

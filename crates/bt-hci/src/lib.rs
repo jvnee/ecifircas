@@ -62,7 +62,7 @@ pub struct UsbIdentity {
 
 impl UsbIdentity {
     pub fn is_barrot(self) -> bool {
-        self.vendor == 0x33fa && matches!(self.product, 0x0010 | 0x0012)
+        self.vendor == 0x33fa && self.family() == Some(controller_family::Family::Barrot)
     }
     pub fn is_realtek_8821c(self) -> bool {
         self.family() == Some(controller_family::Family::Rtl8821c)

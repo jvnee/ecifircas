@@ -654,7 +654,7 @@
     <Border Grid.Row="2" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
       <DockPanel Margin="28,0">
         <TextBlock x:Name="Version" Text="Local design build" Foreground="{DynamicResource Muted}" FontSize="10" VerticalAlignment="Center" />
-        <TextBlock x:Name="BuildMode" Text="USB playback Â· close to keep listening in the tray" Foreground="{DynamicResource Muted}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" DockPanel.Dock="Right" />
+        <TextBlock x:Name="BuildMode" Text="USB playback · close to keep listening in the tray" Foreground="{DynamicResource Muted}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" DockPanel.Dock="Right" />
       </DockPanel>
     </Border>
     <StackPanel Visibility="Collapsed">

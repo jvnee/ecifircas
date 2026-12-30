@@ -1,73 +1,42 @@
 # Set up ecifircas
 
-This preview adds a Windows audio output for headphones that support LDAC.
+Native playback adds a Windows audio output for Classic Bluetooth headphones.
 Once installed, a background service reconnects when you turn the headphones on.
 You can close the installer and the ecifircas app.
 
 ## What you need
 
 - Windows 11 on an x64 PC, with administrator access.
-- LDAC headphones paired through Windows Bluetooth.
+- Bluetooth stereo headphones paired through Windows Bluetooth.
 - A working Windows Bluetooth driver. The tested adapter is the UGREEN
   Bluetooth 5.4 with Barrot USB ID `33FA:0010`.
 - Windows Test Mode. The drivers carry a local test signature, not a Microsoft
   production signature.
 
 Other brands and Windows-compatible adapters are experimental. The installer lets you select a paired Classic Bluetooth audio device and shows its Windows radio. Only the XM5/UGREEN combination has been physically tested.
-The preview 6 build includes automatic and manual LDAC quality, audio
-format controls, EQ and HFP Guard. See the download notes for which package has
-completed acceptance checks. LDAC is lossy, including at 990 kbps.
+For other headphones, start with SBC or choose a [codec](../README.md#codecs) they support.
 
 If an earlier native version is installed, follow the [upgrade guide](UPGRADING.md)
 before installing the renamed package. The new output is **Headphones (ecifircas Audio)**.
 
-## 1. Prepare Windows
+## 1. Check Windows
 
-Skip this section if Test Mode is already enabled.
+Open the [installer](https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.7) or extract the portable ZIP and open **Start.exe**. Select **Check Windows**. This page checks the active boot configuration and looks for this build’s exact certificate in Trusted Root and Trusted Publishers.
 
-Test Mode relaxes Windows driver-signature enforcement. Secure Boot normally
-prevents enabling it. Use this preview only on a PC where you accept that change.
-Do not disable antivirus or memory integrity to install ecifircas. If your PC
-blocks the preview, keep your existing audio driver.
+If Test Mode is off, read [Microsoft’s guidance](https://learn.microsoft.com/windows-hardware/drivers/install/the-testsigning-boot-configuration-option) first. Test Mode relaxes driver signature enforcement across the PC. If you use BitLocker or device encryption, save your recovery key before making boot changes.
 
-If device encryption or BitLocker is enabled, save your recovery key before
-changing firmware settings. A Secure Boot change can trigger recovery.
-
-1. In your PC's firmware settings, turn Secure Boot off. The steps depend on the
-   PC manufacturer. Boot back into Windows.
-2. Open Terminal or Command Prompt as administrator and run:
-
-   ```cmd
-   bcdedit /set testsigning on
-   ```
-
-3. Restart Windows. A Test Mode watermark usually appears on the desktop.
-
-ecifircas does not change these boot settings for you. Microsoft's
-[test-signing documentation](https://learn.microsoft.com/windows-hardware/drivers/install/the-testsigning-boot-configuration-option)
-explains how Windows handles this setting.
+With Secure Boot off, **Enable Test Mode** shows the command. Review it and choose **Run as administrator** if you accept the change. Restart Windows yourself, reopen setup and confirm **Active**. Setup never changes firmware. If you want to keep Secure Boot on, choose [USB playback](USB_SETUP.md).
 
 ## 2. Install
 
-1. Pair your headphones in Windows Bluetooth settings and leave them turned on.
-2. Download the native setup EXE from
-   [Releases](https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.6).
-3. Open the EXE and select your headphones. Read the test-certificate notice,
-   check the consent box, and choose **Install native playback**. Approve the
-   Windows administrator prompt.
-4. When setup finishes, open **Windows sound** and select
-   **the installed headphone output** as your output.
-5. Play music. If Windows requested a restart, restart before testing playback.
+1. Pair your headphones in Windows and keep them nearby.
+2. Choose **Native playback**, select the headphones and click **Review setup**.
+3. Review the certificate, accept the experimental drivers and choose **Install playback**. Approve the Windows prompt.
+4. Select **Headphones (ecifircas Audio)** in Windows Sound and play music.
 
-Setup verifies the bundled files, adds the two local test certificates, installs
-the selected headset audio profile and ecifircas output, and registers the background service.
-Your Bluetooth radio keeps its Windows driver. Other Bluetooth devices stay on
-the Windows stack. The EXE is unsigned, so Windows may show an unknown-publisher
-warning. Check the release's SHA-256 checksum before deciding whether to run it.
+Setup adds missing certificate entries during installation. You can also choose **Check Windows → Install missing certificate** separately. When both stores show **Verified**, choose **View certificate** to inspect the signer. If the service or output is missing, use **Repair or remove**. Reinstalling a certificate alone cannot restore a missing service.
 
-The installer has been built and its package checked. A clean installation on a
-second PC has not been tested. The underlying driver and service passed native
-playback, Windows volume/mute, headset power-cycle, and reboot tests on one PC.
+The installer is unsigned. Verify the download against SHA256SUMS.txt before running it. The drivers are test-signed. A clean installation on a second PC still needs testing.
 
 ## 3. Listen
 
@@ -82,22 +51,10 @@ To use speakers or wired headphones, select that output in Windows Sound.
 
 ## Remove it
 
-Open the same EXE and choose **Remove playback**. Approve the administrator
-prompt and restart Windows. Setup stops and removes the background service,
-restores the Microsoft headset audio profile, and removes the ecifircas audio device.
-
-The local test certificates and staged driver packages remain installed after
-removal. They may still be in use until restart. This preview does not
-automatically delete them or change Secure Boot.
-
-Once ecifircas is removed, run this in an administrator terminal to turn Test Mode
-off, then restart:
-
-```cmd
-bcdedit /set testsigning off
-```
-
-Re-enable Secure Boot in firmware if you disabled it for this test.
+1. Choose **Repair or remove → Remove native playback**. Keep your adapter connected while Windows restores its original audio driver.
+2. Restart Windows. Return to **Repair or remove → Finish cleanup** if offered. Setup only removes certificate entries it recorded adding. Windows may retain staged driver packages.
+3. If other drivers do not need Test Mode, choose **Check Windows → Turn off Test Mode**. Restart again and restore your previous Secure Boot setting if you changed it.
+4. To remove the desktop apps, open **Repair or remove → Uninstall desktop apps**. For portable use, delete the extracted folder after removing playback. Preferences and recovery records stay on the PC.
 
 ## If music does not play
 

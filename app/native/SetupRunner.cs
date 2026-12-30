@@ -20,7 +20,7 @@ internal static class SetupRunner {
     static void OrdinaryDirectory(string path) {
         if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0) throw new IOException("Setup refuses redirected directories.");
     }
-    public static int Run(string action,string token) {
+    public static int Run(string action,string token,bool guided=false) {
         bool mode=action=="SuspendNative" || action=="ResumeNative";
         string program=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         OrdinaryDirectory(program);
@@ -47,7 +47,9 @@ internal static class SetupRunner {
                 if(rule.AccessControlType==AccessControlType.Allow && rule.IdentityReference.Value!="S-1-5-32-544" && rule.IdentityReference.Value!="S-1-5-18") throw new IOException("Setup log directory allows unexpected access.");
             }
             // Create a new log file so setup never overwrites an existing path.
-            var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell\\v1.0\\powershell.exe"),"-NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(stage,"Setup.ps1")+"\" -Action "+action+(action=="install"?" -AcceptTestCertificate -HeadsetToken "+token:"")) {
+            string options=action=="install"?" -AcceptTestCertificate -HeadsetToken "+token:
+                action=="RepairTrust"?" -AcceptTestCertificate":"";
+            var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell\\v1.0\\powershell.exe"),"-NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(stage,"Setup.ps1")+"\" -Action "+action+options) {
                 UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, RedirectStandardError=true
             };
             using(var process=Process.Start(info)) {
@@ -56,8 +58,13 @@ internal static class SetupRunner {
                 string log=stdout.Result+Environment.NewLine+stderr.Result;
                 string path=Path.Combine(logRoot,"setup-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".txt");
                 using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write)) using(var writer=new StreamWriter(file)) writer.Write(log);
-                if(process.ExitCode!=0 && !mode) MessageBox.Show(log.Length>5000?log.Substring(log.Length-5000):log,"ecifircas setup");
-                else if(action!="SuspendNative" && action!="ResumeNative")MessageBox.Show(action=="install"?"Installed. Choose Headphones (ecifircas Audio) in Windows Sound. Restart Windows if requested in the setup log.":action=="remove"?"Native playback removed. Restart Windows to finish restoring audio.":log,"ecifircas");
+                if(process.ExitCode!=0 && !mode) {
+                    string reason=stderr.Result.Trim().Split(new[]{"\r\nAt ","\nAt "},StringSplitOptions.None)[0].Trim();
+                    if(reason.Length>600)reason=reason.Substring(0,600);
+                    MessageBox.Show((reason.Length==0?"Windows could not finish setup.":reason)+"\n\nSetup log (administrator access required)\n"+path,"ecifircas setup");
+                }
+                else if(!mode && (!guided || log.Contains("Windows also requested a restart.")))
+                    MessageBox.Show(action=="install"?"Installed. Choose Headphones (ecifircas Audio) in Windows Sound."+(log.Contains("Windows also requested a restart.")?" Restart Windows to finish.":""):action=="remove"?"Native playback removed. Restart Windows to finish restoring audio.":log,"ecifircas");
                 if(process.ExitCode!=0 && mode){if(log.IndexOf("restart",StringComparison.OrdinalIgnoreCase)>=0)return 33;if(log.IndexOf("Install native playback",StringComparison.OrdinalIgnoreCase)>=0)return 32;if(log.IndexOf("Reconnect the configured",StringComparison.OrdinalIgnoreCase)>=0 || log.IndexOf("Restore Windows Bluetooth",StringComparison.OrdinalIgnoreCase)>=0)return 36;return 34;}
                 return process.ExitCode;
             }

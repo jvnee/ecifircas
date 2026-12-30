@@ -96,6 +96,7 @@ internal sealed class Dashboard {
     private int maxBitrate = 990;
     private List<Choice> discoveredAdapters = new List<Choice>();
     private string automaticPair, watchedPeer;
+    private string setupAdapter = Environment.GetEnvironmentVariable("ECIFIRCAS_SETUP_RADIO");
     private DateTime nextDeviceCheck, nextBatteryCheck;
     private int? reportedBattery;
     private DateTime reportedBatteryAt, lastBatterySave;
@@ -556,13 +557,20 @@ internal sealed class Dashboard {
             if (peer.Length == 0 && File.Exists(preferences)) peer = File.ReadAllText(preferences).Trim();
             string recoveryAdapter = RecoveryAdapter();
             var adapters = UsbChoices(discoveredAdapters,recoveryAdapter);
+            bool fromSetup = !String.IsNullOrEmpty(setupAdapter) && recoveryAdapter==null;
+            if(fromSetup)device=setupAdapter;
+            setupAdapter=null;
             adapter.ItemsSource = adapters;
             headphones.ItemsSource = peers;
             var rememberedAdapter = automaticPair == null ? null : automaticPair.Split('\n')[0];
             adapter.SelectedItem = adapters.FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(item.Id, device))
-                ?? adapters.FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(item.Id, rememberedAdapter)) ?? adapters.FirstOrDefault();
+                ?? (fromSetup?null:adapters.FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(item.Id, rememberedAdapter)) ?? adapters.FirstOrDefault());
             headphones.SelectedItem = peers.FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(item.Id, peer))
                 ?? peers.FirstOrDefault();
+            if(fromSetup && adapter.SelectedItem==null){
+                Present("Adapter unavailable","Reconnect the adapter you chose in setup or select another one in Connection.");
+                return;
+            }
             if (!announce) return;
             if (adapters.Count == 0 && recoveryAdapter != null) Present("Restore pending", "Reconnect the adapter to its original USB port and refresh devices.");
             else if (adapters.Count == 0) Present("No qualified USB adapter", discoveredAdapters.Count==0 ? "Plug in a supported Bluetooth adapter, then refresh devices." : "Windows detected Bluetooth, but this controller is not enabled for USB playback. Copy a compatibility report from Support so its hardware ID can be checked.");
@@ -1079,16 +1087,88 @@ internal sealed class Dashboard {
             : runtimeReady ? "WinUSB is used only while playback is active." : "Set up the protected playback files. This leaves the driver in place.");
     }
 
+    internal static string CaptureReport(string[] timing, string[] lines, int wifi) {
+        var report = new StringBuilder("ecifircas USB playback\r\n\r\nConnection steps · time since start\r\n");
+        foreach (var line in timing.Where(s=>Regex.IsMatch(s,@"\A[0-9]{1,10} (session-ready|native-check|adapter-present|driver-backup|binding-winusb|interface-active)\z")).Reverse().Take(18).Reverse()) {
+            report.AppendLine(line.Replace(" ", " ms   ").Replace('-', ' '));
+        }
+        var events = lines.Where(line=>line.Length<100 && (StreamMeasurement(line).Success ||
+            Regex.IsMatch(line,@"\AECIFIRCAS_(LINK (good|weak|congested|monitoring|congestion-only)|RSSI -?[0-9]{1,3}|AFH ([01]{79}|off|unavailable)|HEADSET_UNAVAILABLE|ADAPTER_UNAVAILABLE|PAUSED)\z"))).ToArray();
+        if(events.Length==0)return report.AppendLine("\r\nNo radio measurements yet. Start USB playback and check again.").ToString();
+        var map=events.LastOrDefault(s=>s.StartsWith("ECIFIRCAS_AFH ",StringComparison.Ordinal));
+        var bits=map==null?"unavailable":map.Substring("ECIFIRCAS_AFH ".Length);
+        report.AppendLine("\r\nAdaptive frequency hopping");
+        if(bits.Length==79){
+            report.AppendLine(bits.Count(c=>c=='1')+" of 79 Bluetooth channels in use");
+            if(wifi>=1 && wifi<=13){
+                int center=2412+5*(wifi-1);
+                int overlap=Enumerable.Range(0,79).Count(i=>bits[i]=='1' && Math.Abs(2402+i-center)<=10);
+                report.AppendLine(overlap+" active channels near Wi-Fi "+wifi+" (approx. 20 MHz width)");
+            }
+        } else report.AppendLine(bits=="off"?"Off":"No channel map reported");
+        report.AppendLine("\r\nRecent events · newest first");
+        foreach(var line in events.Reverse().Where(s=>!s.StartsWith("ECIFIRCAS_AFH ",StringComparison.Ordinal)).Take(45)){
+            var stream=StreamMeasurement(line);
+            if(stream.Success)report.AppendLine(stream.Groups[1].Value+"   "+stream.Groups["rate"].Value+" Hz   "+
+                (stream.Groups[5].Success?stream.Groups[5].Value+" kbps":"measuring"));
+            else if(line.StartsWith("ECIFIRCAS_RSSI ",StringComparison.Ordinal))
+                report.AppendLine("Signal relative to controller range   "+line.Split(' ')[1]+" dB");
+            else report.AppendLine(line.Substring("ECIFIRCAS_".Length).Replace('_',' '));
+        }
+        return report.ToString();
+    }
+
     private void ShowLog() {
-        string audio = string.Join(Environment.NewLine, Tail(log ?? ""));
-        string errors = brokerSession == null ? "" : string.Join(Environment.NewLine, Tail(Path.Combine(brokerSession, "error.log")));
-        var contents = string.Join(Environment.NewLine, new[] { audio, errors }.Where(text => text.Length != 0));
-        if (contents.Length == 0) contents = "Start a session to see driver and audio diagnostics.";
-        var display = new TextBox { Text = contents, IsReadOnly = true, Padding = new Thickness(12), FontFamily = new FontFamily("Consolas"),
+        var display = new TextBox { IsReadOnly = true, Padding = new Thickness(12), FontFamily = new FontFamily("Consolas"),
             TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Background = window.Background, Foreground = window.Foreground, BorderThickness = new Thickness(0) };
-        var dialog = new Window { Title = "ecifircas session log", Owner = window, Width = 720, Height = 500,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = display, Icon = window.Icon };
+        var root=new DockPanel{Margin=new Thickness(20)};
+        var top=new StackPanel();
+        DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
+        top.Children.Add(new TextBlock{Text="USB diagnostics",FontSize=22,FontWeight=FontWeights.SemiBold});
+        var note=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,12)};
+        top.Children.Add(note);
+        var actions=new WrapPanel();
+        top.Children.Add(actions);
+        var wifi=new ComboBox{MinWidth=150,Padding=new Thickness(8),Margin=new Thickness(0,0,8,10)};
+        wifi.Items.Add("Wi-Fi channel");
+        for(int i=1;i<=13;i++)wifi.Items.Add("2.4 GHz  /  "+i);
+        wifi.SelectedIndex=0;
+        actions.Children.Add(wifi);
+        Func<string,Button> add=text=>{
+            var b=new Button{Content=text,Padding=new Thickness(12,7,12,7),Margin=new Thickness(0,0,8,10)};
+            actions.Children.Add(b);return b;
+        };
+        var refresh=add("Refresh");
+        var save=add("Save snapshot");
+        var toggle=add("View local log");
+        root.Children.Add(display);
+        var dialog = new Window { Title = "ecifircas USB diagnostics", Owner = window, Width = 720, Height = 540,
+            Background=window.Background,Foreground=window.Foreground,MinWidth=440,MinHeight=350,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = root, Icon = window.Icon };
+        bool raw=false;
+        Action update=()=>{
+            var audio=Tail(log);
+            var flow=brokerSession==null?new string[0]:Tail(Path.Combine(brokerSession,"setup-timing.log"));
+            var errors=brokerSession==null?new string[0]:Tail(Path.Combine(brokerSession,"error.log"));
+            save.IsEnabled=wifi.IsEnabled=!raw;
+            toggle.Content=raw?"Back to snapshot":"View local log";
+            note.Text=raw?"This local log can contain device details. Sharing is disabled.":
+                "Select your Wi-Fi channel to estimate overlap. The adapter manages hopping. Saved snapshots exclude audio, device addresses and raw logs.";
+            display.Text=raw?string.Join(Environment.NewLine,audio.Concat(errors)):CaptureReport(flow,audio,wifi.SelectedIndex);
+            display.ScrollToHome();
+        };
+        toggle.Click+=(s,e)=>{raw=!raw;update();};
+        wifi.SelectionChanged+=(s,e)=>update();
+        refresh.Click+=(s,e)=>update();
+        save.Click+=(s,e)=>{
+            if(raw)return;
+            var picker=new Microsoft.Win32.SaveFileDialog{FileName="ecifircas-usb.txt",Filter="Text files|*.txt"};
+            if(picker.ShowDialog(dialog)!=true)return;
+            try{File.WriteAllText(picker.FileName,display.Text);}
+            catch(Exception ex){MessageBox.Show(dialog,ex.Message,"Could not save snapshot");}
+        };
+        update();
         Ecifircas.MatchCaption(dialog);
         dialog.ShowDialog();
     }

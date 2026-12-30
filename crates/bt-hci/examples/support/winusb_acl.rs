@@ -12,7 +12,7 @@ use bt_avdtp::{
 use bt_hci::acl::{AclCredits, AclLink, Error as AclError, UsbAclPackets, fragment};
 use bt_hci::adaptive::AdaptiveBitrate;
 use bt_hci::inquiry::Address;
-use bt_hci::link::{MEDIA_PACKET_TYPES, ReadRssi};
+use bt_hci::link::{MEDIA_PACKET_TYPES, ReadAfhMap, ReadRssi};
 use bt_hci::pairing::{Action, LinkKey, Pairing};
 use bt_hci::{BufferSize, EventError, UsbEvents};
 use bt_l2cap::{Channel, Frame};
@@ -404,10 +404,15 @@ impl Session<'_> {
             // exclusive responsibility for events and ACL transfers, and joins before USB closes.
             let usb_handle = self.usb.handle as usize;
             let rssi = ReadRssi(self.handle);
+            let afh = ReadAfhMap(self.handle);
             let radio_worker = scope.spawn(move || {
-                while requests.recv().is_ok() {
-                    let result =
-                        Interface::send_control_command(usb_handle as _, &mut rssi.packet());
+                while let Ok(read_map) = requests.recv() {
+                    let mut packet = if read_map {
+                        afh.packet()
+                    } else {
+                        rssi.packet()
+                    };
+                    let result = Interface::send_control_command(usb_handle as _, &mut packet);
                     if submission.send(result).is_err() {
                         break;
                     }
@@ -660,7 +665,7 @@ fn media_settings(
 
 struct RadioControl<'a> {
     limit: &'a AtomicU32,
-    request: mpsc::SyncSender<()>,
+    request: mpsc::SyncSender<bool>,
     submissions: mpsc::Receiver<Result<(), String>>,
     report_signal: bool,
     diagnostics: bool,
@@ -672,6 +677,8 @@ struct LinkMonitor {
     pending: Option<Instant>,
     rssi_unavailable: bool,
     last_signal: Option<i8>,
+    next_map: Option<Instant>,
+    waiting_map: bool,
 }
 
 impl LinkMonitor {
@@ -686,11 +693,19 @@ impl LinkMonitor {
         let stalled = credit_wait >= Duration::from_millis(150);
         let previous_ceiling = radio.limit.load(Ordering::Relaxed);
         let signal = session.rssi_report.take();
-        if signal.is_some() {
+        if self.waiting_map && session.map_received {
+            self.pending = None;
+            self.waiting_map = false;
+            session.map_received = false;
+        }
+        if signal.is_some() && !self.waiting_map {
             self.pending = None;
         }
         if let Some(Ok(rssi)) = signal {
             self.last_signal = Some(rssi);
+            if radio.report_signal {
+                println!("ECIFIRCAS_RSSI {rssi}");
+            }
         }
         if matches!(signal, Some(Err(_)))
             || matches!(radio.submissions.try_recv(), Ok(Err(_)))
@@ -709,7 +724,13 @@ impl LinkMonitor {
             }
         }
         if !self.rssi_unavailable && self.pending.is_none() {
-            if radio.request.try_send(()).is_ok() {
+            let request_map =
+                radio.report_signal && signal.is_some() && self.next_map.is_none_or(|t| now >= t);
+            if radio.request.try_send(request_map).is_ok() {
+                self.waiting_map = request_map;
+                if request_map {
+                    self.next_map = Some(now + Duration::from_secs(15));
+                }
                 self.pending = Some(now);
             } else {
                 self.rssi_unavailable = true;
@@ -820,6 +841,7 @@ pub(super) struct Session<'a> {
     acl: AclLink,
     pending_signalling: VecDeque<Vec<u8>>,
     credits: AclCredits,
+    map_received: bool,
     rssi_report: Option<Result<i8, EventError>>,
     credit_wait: Duration,
     flush_events: u64,
@@ -869,6 +891,7 @@ impl<'a> Session<'a> {
             pending_signalling: VecDeque::new(),
             credits: AclCredits::new(handle, limits.acl_packets)
                 .map_err(description("Initialize ACL flow control"))?,
+            map_received: false,
             rssi_report: None,
             credit_wait: Duration::ZERO,
             flush_events: 0,
@@ -1026,6 +1049,24 @@ impl<'a> Session<'a> {
                 Some(0x0e | 0x0f) => {
                     if let Some(report) = ReadRssi(self.handle).response(event) {
                         self.rssi_report = Some(report);
+                    } else if let Some(report) = ReadAfhMap(self.handle).response(event) {
+                        self.map_received = true;
+                        match report {
+                            Ok(Some(map)) => {
+                                let bits: String = (0..79)
+                                    .map(|i| {
+                                        if map[i / 8] & (1 << (i % 8)) != 0 {
+                                            '1'
+                                        } else {
+                                            '0'
+                                        }
+                                    })
+                                    .collect();
+                                println!("ECIFIRCAS_AFH {bits}");
+                            }
+                            Ok(None) => println!("ECIFIRCAS_AFH off"),
+                            Err(_) => println!("ECIFIRCAS_AFH unavailable"),
+                        }
                     }
                 }
                 Some(0x11) if event[2..] == self.handle.to_le_bytes() => self.flush_events += 1,

@@ -24,3 +24,15 @@ vendor,product,family
 0bda,887b,rtl8852b
 13d3,3586,rtl8852c
 13d3,3587,rtl8852c
+33fa,0001,barrot
+33fa,0013,barrot
+33fa,0014,barrot
+0bda,b853,rtl8852b
+7392,f611,rtl8761c
+10d7,b012,actions
+0a5c,21e8,broadcom
+0cf3,e300,qualcomm
+0cf3,3004,atheros
+0e8d,0608,mediatek
+0e8d,0616,mediatek
+8087,0036,intel-tlv

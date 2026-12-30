@@ -1,7 +1,7 @@
 <img src="docs/assets/hero-white.svg" width="100%" alt="The ecifircas wordmark centered on white with a softly animated audio waveform.">
 
 <p align="center">
-  <a href="https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.6"><img src="docs/assets/download.svg" width="265" height="59" alt="Download for Windows"></a>
+  <a href="https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.7"><img src="docs/assets/download.svg" width="265" height="59" alt="Download for Windows"></a>
   <a href="docs/SETUP.md"><img src="docs/assets/guide.svg" width="265" height="59" alt="Read the setup guide"></a>
 </p>
 
@@ -12,28 +12,29 @@
   <a href="docs/COMPATIBILITY.md">Compatibility</a>
 </p>
 
-ecifircas sends Windows audio to your Bluetooth headphones, with control over the
-codec and listening settings. Native playback keeps Windows Bluetooth available
-and runs through a background service, so the app can stay closed. A separate
-USB mode takes over one supported adapter.
+Choose the Bluetooth codec, adjust the sound and see the bitrate as you listen.
+ecifircas works with your Windows Bluetooth driver or takes over a dedicated USB adapter.
 
-**Preview 6 for Windows 11 x64.** Native playback requires Test Mode and Secure Boot off. USB playback needs a supported adapter and administrator approval for takeover. [Driver requirements](docs/SIGNING.md).
+**Windows 11 x64 · Preview 7**
+Both downloads include native and USB playback. Choose **Check Windows** to see Test Mode, Secure Boot and certificate status before installing anything.
 
-| Download | What it contains |
+| Download | Getting started |
 | --- | --- |
-| [Native installer](https://github.com/jvnee/ecifircas/releases/download/v0.1.0-preview.6/ecifircas-Setup-0.1.0-preview.6.exe) | Windows audio output, background service and desktop app |
-| [USB and desktop bundle](https://github.com/jvnee/ecifircas/releases/download/v0.1.0-preview.6/ecifircas-USB-0.1.0-preview.6.zip) | USB app, adapter helper, codec files and optional native installer for mode switching; extract the whole ZIP |
+| [Windows installer](https://github.com/jvnee/ecifircas/releases/download/v0.1.0-preview.7/ecifircas-Setup-0.1.0-preview.7.exe) | Run setup and choose a playback mode. The desktop apps appear in Start. |
+| [Portable ZIP](https://github.com/jvnee/ecifircas/releases/download/v0.1.0-preview.7/ecifircas-Portable-0.1.0-preview.7.zip) | Extract the whole folder and open **Start.exe**. Keep the native and USB folders together. |
 
-Preview 6 adds the ecifircas name throughout the downloads, the current desktop
-interface and updated native clock recovery. The release tag includes the source
-used for these packages. [Release notes](release/NOTES.md).
+Native playback uses test-signed drivers. It requires Test Mode and Secure Boot off, which reduces Windows driver protection. USB playback leaves those settings alone and takes exclusive control of a supported adapter. Both modes need administrator approval for driver changes, even with the portable download. [Setup guide](docs/SETUP.md) · [Release notes](release/NOTES.md)
+
+**Which mode should I choose?** Native keeps your mouse, keyboard and other Bluetooth devices connected. It requires Test Mode and Secure Boot off. USB leaves those settings alone but reserves one compatible adapter for audio.
+
+<p align="center"><img src="docs/assets/setup.png" width="620" alt="Setup offers native playback, USB playback, Windows checks and repair."></p>
 
 ## Measured improvements
 
 Native playback used **18% less service CPU** in five matched comparisons.
 The USB preparation worker was **2.47 times faster** (2,009 to 812 ms), and
 visible desktop idle CPU fell **57%** in a separate comparison. These results
-cover specific workloads on one PC; adapter handoff and headphone connection
+cover specific workloads on one PC. Adapter handoff and headphone connection
 are excluded from the worker timing. [Before-and-after measurements](docs/PERFORMANCE.md).
 
 ## The desktop app
@@ -43,7 +44,7 @@ live codec bitrate measured over one second, sample rate and the controls you us
 Settings holds the equalizer, connection setup and support tools.
 
 These screens show the current interface with example readings. Noise controls
-have been tested with the Sony WH-1000XM5; availability depends on the headphone
+have been tested with the Sony WH-1000XM5. Availability depends on the headphone
 and playback mode.
 
 <img src="docs/assets/desktop-playback-light.png" width="100%" alt="The ecifircas desktop in white, showing quality, noise control and audio format settings. A demonstration view with example readings.">
@@ -58,14 +59,14 @@ and playback mode.
 
 </details>
 
-### Tune your listening
+### Equalizer
 
 The parametric equalizer supports up to twenty filters,
 headroom control, bypass, and preset exchange with Equalizer APO. The graph
-previews your curve; Apply sends it to playback. Native EQ keeps working with
+previews your curve. Apply sends it to playback. Native EQ keeps working with
 the window closed. [Equalizer details](docs/EQUALIZER.md).
 
-<img src="docs/assets/equalizer.svg" width="100%" alt="Parametric EQ with up to twenty filters. The animated curve illustrates the editor; it is not a headphone measurement.">
+<img src="docs/assets/equalizer.svg" width="100%" alt="Parametric EQ with up to twenty filters. The animated curve illustrates the editor.">
 
 <details>
 <summary>See the equalizer editor</summary>
@@ -77,21 +78,16 @@ the window closed. [Equalizer details](docs/EQUALIZER.md).
 
 </details>
 
-### Keep playback comfortable
-
-Playback tools include:
+### Playback controls
 
 - Adaptive LDAC that backs off under a struggling link and raises quality after recovery.
 - Quality, audio format and buffering preferences saved for each headphone.
 - A compact tray panel for quick changes, without reopening the full window.
 - Battery readings where the device exposes them, plus supported headphone controls.
 - Playback reports you can review before sharing when a device is silent or cuts out.
-- [HFP Guard](docs/HFP_GUARD.md) to disable the selected headphone's Windows call profiles. Use another microphone while it is enabled; Restore call audio reverses the change.
+- [HFP Guard](docs/HFP_GUARD.md) to disable the selected headphone's Windows call profiles. Use another microphone while it is enabled. Restore call audio reverses the change.
 
 See [playback settings](docs/PLAYBACK.md) for tested behavior and remaining limits.
-The latest native clock-recovery build passed a 90-second XM5 listening check
-with no new buffer resets or capture losses. See the [performance notes](docs/PERFORMANCE.md)
-for measurements and their limits.
 
 <img src="docs/assets/adaptive.svg" width="100%" alt="An illustrated LDAC quality sequence: High, Balanced, Low, then gradual recovery. This is an animation of the policy, not live telemetry.">
 
@@ -141,32 +137,24 @@ before installing the renamed drivers. The new Windows output is **Headphones (e
 
 ## Codecs
 
-Codec support depends on the headphone, encoder and playback path. Experimental
-formats need a compatible receiver; an available encoder does not guarantee
-that every headphone or adapter will work.
+| Codec | Bitrate (kbps) | Sample rate (kHz) | PCM input | Playback |
+| :--- | :--- | :--- | :--- | :--- |
+| LDAC | 330 / 660 / 990 | 48 / 96 | 16 / 24 / 32-bit | Native + USB |
+| LDAC | 303 / 606 / 909 | 44.1 / 88.2 | 16 / 24 / 32-bit | Native + USB |
+| SBC | 345 at bitpool 51 | 48 | 16-bit | Native + USB |
+| SBC XQ | 492 at bitpool 38 | 48 | 16-bit | Native + USB |
+| AAC-LC | Up to 256 | 48 | 16-bit | Native + USB |
+| aptX | 384 | 48 | 16-bit | Native + USB |
+| aptX HD | 576 | 48 | 24-bit | Native + USB |
+| LHDC V5 | 400 | 44.1 / 48 / 96 / 192 | 16 / 24-bit | Native + USB |
+| Opus (Android and PipeWire) | 256 | 48 | 32-bit float | USB |
 
-<img src="docs/assets/codecs.svg" width="100%" alt="Codec overview: LDAC, SBC, experimental AAC, aptX, LHDC V5 and USB Opus. The support table gives testing limits.">
+Your headphones must support the codec. **Start with 48 kHz for USB LDAC.**
+Switching between 88.2 and 96 kHz can leave some headphones silent.
+AAC depends on packet size. The XM5 played at about 154 to 157 kbps.
+PCM input describes the samples before compression. LDAC is lossy at every setting.
 
-<details>
-<summary>Codec support and test results</summary>
-<br>
-
-| Codec | Native | USB | Evidence |
-| --- | --- | --- | --- |
-| LDAC | Yes | Yes | Sony AOSP and serenecore encoders. Native clock recovery tested at 48 kHz. Use 48 kHz in USB mode; higher-rate transitions still need acceptance. |
-| SBC | Yes | Yes | Listening tested. High bitpool overrides can cause silence or jitter on some receivers. |
-| SBC XQ | Experimental | Experimental | Dual-channel SBC. Receiver behavior varies with bitpool. |
-| AAC-LC | Experimental | Experimental | Complete-frame playback around 154–157 kbps passed XM5 listening checks. 256 kbps is not confirmed on that receiver. |
-| aptX / aptX HD | Experimental | Experimental | Independently decoded offline; compatible receiver tests pending. |
-| LHDC V5 | Experimental | Experimental | Offline checks through 192 kHz; physical receiver tests pending. |
-| Opus Android / PipeWire | Not available | Experimental | Offline encode/decode checks; physical receiver tests pending. |
-
-</details>
-
-[Formats, bitrates and test notes](docs/CODECS.md) · [Codec sources and licenses](docs/CODEC_LICENSES.md)
-
-LDAC is lossy, including at its highest preset. A higher sample rate or PCM bit
-depth cannot recover detail missing from the source.
+[Choosing a codec](docs/CODECS.md) · [Codec sources and licenses](docs/CODEC_LICENSES.md)
 
 ## Will it work with my headphones?
 
@@ -176,9 +164,8 @@ headphone gestures, battery, Sony noise controls and recovery after service
 restart, adapter removal and sleep/wake.
 
 Native playback uses the installed Windows radio driver, including on laptops.
-The USB build has a shared catalog of 25 controller identities, including
-selected Intel and Realtek onboard radios. Each added family still needs
-physical testing; the catalog enables guarded connection attempts.
+USB setup checks 37 hardware IDs. It shows the adapter name and ID before you make a change.
+Only the UGREEN Barrot above has been tested here. Use native playback if your radio needs the Windows driver.
 
 Read the [compatibility notes](docs/COMPATIBILITY.md) before choosing a download.
 If playback fails, try a safe preset and use the app's report. Add your headphone
@@ -207,7 +194,6 @@ and the drivers are in `driver/windows`. See [build status](docs/STATUS.md),
 [feature status](docs/FEATURE_STATUS.md) and the [driver interface](docs/DRIVER_IOCTL.md).
 
 Issues and pull requests are welcome. Report security concerns privately using
-[SECURITY.md](SECURITY.md). ecifircas's own code uses the [MIT license](LICENSE);
-third-party components retain their [own licenses](docs/CODEC_LICENSES.md).
+[SECURITY.md](SECURITY.md). You can use and modify the project under the [MIT license](LICENSE). Keep the copyright and license notice with copies. Bundled components have [separate licenses](docs/CODEC_LICENSES.md).
 
 </details>

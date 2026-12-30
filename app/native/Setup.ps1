@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Check','Install','Remove','SuspendNative','ResumeNative')][string] $Action = 'Check',
+    [ValidateSet('Check','Install','RepairTrust','FinishCleanup','Remove','SuspendNative','ResumeNative')][string] $Action = 'Check',
     [switch] $AcceptTestCertificate,
     [string] $HeadsetToken
 )
@@ -100,6 +100,34 @@ if ($Action -in 'SuspendNative','ResumeNative') {
     & (Join-Path $PSScriptRoot 'PlaybackMode.ps1') -Action $Action
     return
 }
+function Remove-RecordedTrust {
+        foreach ($entry in @($trustRecord.Added)) {
+            if ($entry.Store -notin 'Root','TrustedPublisher' -or $entry.Thumbprint -notmatch '^[A-Fa-f0-9]{40}$') { throw 'Invalid recorded certificate ownership.' }
+            $store = [Security.Cryptography.X509Certificates.X509Store]::new($entry.Store,'LocalMachine')
+            try {
+                $store.Open('ReadWrite')
+                foreach ($cert in $store.Certificates.Find('FindByThumbprint',$entry.Thumbprint,$false)) { $store.Remove($cert) }
+            } finally { $store.Dispose() }
+            $trustRecord.Added = @($trustRecord.Added | Where-Object { $_.Store -ne $entry.Store -or $_.Thumbprint -ne $entry.Thumbprint })
+            Save-NativeRecovery
+        }
+}
+if ($Action -eq 'FinishCleanup') {
+    if ($existing -or $roots.Count -or [EcifircasDeviceSetup]::BoundHeadset() -or $trustRecord.PendingRestore -or $trustRecord.UsbMode) {
+        throw 'Finish restoring native playback before cleaning up certificates.'
+    }
+    if (-not $trustRecord.Added.Count) { 'There are no remaining certificates owned by setup.'; return }
+    $boot = Read-NativeBoot
+    if (-not $boot -or -not $trustRecord.DriverBoot -or $boot -eq $trustRecord.DriverBoot) {
+        throw 'Restart Windows before finishing certificate cleanup.'
+    }
+    if (Get-Service -Name 'EcifircasProfileProbe','EcifircasRender' -ErrorAction SilentlyContinue | Where-Object Status -ne 'Stopped') {
+        throw 'Windows still has an audio driver loaded. Restart and check again.'
+    }
+    Remove-RecordedTrust
+    'Removed the test certificates that setup added.'
+    return
+}
 if ($Action -eq 'Remove') {
     $failures = [Collections.Generic.List[string]]::new()
     try { & (Join-Path $PSScriptRoot 'install-lab-service.ps1') -Remove }
@@ -131,16 +159,7 @@ if ($Action -eq 'Remove') {
     $boot = Read-NativeBoot
     $loaded = @(Get-Service -Name 'EcifircasProfileProbe','EcifircasRender' -ErrorAction SilentlyContinue | Where-Object Status -ne 'Stopped')
     if ($recoveryPath -and $boot -and $trustRecord.DriverBoot -and $trustRecord.DriverBoot -ne $boot -and $loaded.Count -eq 0) {
-        foreach ($entry in @($trustRecord.Added)) {
-            if ($entry.Store -notin 'Root','TrustedPublisher' -or $entry.Thumbprint -notmatch '^[A-Fa-f0-9]{40}$') { throw 'Invalid recorded certificate ownership.' }
-            $store = [Security.Cryptography.X509Certificates.X509Store]::new($entry.Store,'LocalMachine')
-            try {
-                $store.Open('ReadWrite')
-                foreach ($cert in $store.Certificates.Find('FindByThumbprint',$entry.Thumbprint,$false)) { $store.Remove($cert) }
-            } finally { $store.Dispose() }
-            $trustRecord.Added = @($trustRecord.Added | Where-Object { $_.Store -ne $entry.Store -or $_.Thumbprint -ne $entry.Thumbprint })
-            Save-NativeRecovery
-        }
+        Remove-RecordedTrust
     }
     # Test certificates and staged packages stay available until reboot unloads the drivers.
     'ecifircas playback was removed and the Microsoft headset driver restored. Restart Windows.'
@@ -149,6 +168,39 @@ if ($Action -eq 'Remove') {
 if (-not $AcceptTestCertificate) { throw 'Installation requires consent to trust the bundled test certificates.' }
 if (-not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess) { throw 'This preview requires x64 Windows.' }
 if (-not [EcifircasDeviceSetup]::TestSigningEnabled()) { throw 'Enable Windows Test Mode and restart before installing this preview. See the setup guide.' }
+$addedTrust = [Collections.Generic.List[object]]::new()
+function Confirm-BundledTrust {
+    foreach ($name in 'EcifircasProfileProbe','EcifircasRender') {
+        $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $PSScriptRoot "$name/test.cer"))
+        if ($cert.NotBefore -gt (Get-Date) -or $cert.NotAfter -lt (Get-Date)) {
+            throw 'The bundled certificate is outside its validity period. Check the PC clock or download a newer release.'
+        }
+        foreach ($storeName in 'Root','TrustedPublisher') {
+            $store = [Security.Cryptography.X509Certificates.X509Store]::new($storeName,'LocalMachine')
+            try {
+                $store.Open('ReadWrite')
+                if ($store.Certificates.Find('FindByThumbprint',$cert.Thumbprint,$false).Count -eq 0) {
+                    if (-not @($trustRecord.Added | Where-Object { $_.Store -eq $storeName -and $_.Thumbprint -eq $cert.Thumbprint }).Count) {
+                        $trustRecord.Added = @($trustRecord.Added) + @{ Store = $storeName; Thumbprint = $cert.Thumbprint }
+                    }
+                    Save-NativeRecovery
+                    $store.Add($cert)
+                    $addedTrust.Add(@{ Store = $storeName; Certificate = $cert })
+                }
+            } finally { $store.Dispose() }
+        }
+    }
+
+}
+if ($Action -eq 'RepairTrust') {
+    if (-not $existing -and -not $roots.Count -and -not $trustRecord.DriverBoot) {
+        $trustRecord.DriverBoot = Read-NativeBoot
+        if (-not $trustRecord.DriverBoot) { throw 'Windows could not record this boot for certificate recovery.' }
+    }
+    Confirm-BundledTrust
+    'Checked both Windows trust stores and restored any missing ecifircas certificates.'
+    return
+}
 if (-not $selected) { throw 'Select a paired Bluetooth audio device first.' }
 if (@($profiles | Where-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data -eq 'EcifircasProfileProbe' }).Count -gt 0) { throw 'A ecifircas profile is already bound. Remove the previous installation first.' }
 if ($existing) { throw 'ecifircas native playback is already installed. Remove it with this installer before installing a new version.' }
@@ -163,23 +215,9 @@ if ($originalInf -ine 'microsoft_bluetooth_a2dp_src.inf') {
 $reboot = $false
 $createdRoot = $false
 $boundProfile = $false
-$addedTrust = [Collections.Generic.List[object]]::new()
+
 try {
-    foreach ($name in 'EcifircasProfileProbe','EcifircasRender') {
-        $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $PSScriptRoot "$name/test.cer"))
-        foreach ($storeName in 'Root','TrustedPublisher') {
-            $store = [Security.Cryptography.X509Certificates.X509Store]::new($storeName,'LocalMachine')
-            try {
-                $store.Open('ReadWrite')
-                if ($store.Certificates.Find('FindByThumbprint',$cert.Thumbprint,$false).Count -eq 0) {
-                    $trustRecord.Added = @($trustRecord.Added) + @{ Store = $storeName; Thumbprint = $cert.Thumbprint }
-                    Save-NativeRecovery
-                    $store.Add($cert)
-                    $addedTrust.Add(@{ Store = $storeName; Certificate = $cert })
-                }
-            } finally { $store.Dispose() }
-        }
-    }
+    Confirm-BundledTrust
     $trustRecord.PendingRestore = $true
     $trustRecord.DriverBoot = Read-NativeBoot
     $trustRecord.Instance = $selected.Instance

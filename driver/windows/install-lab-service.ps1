@@ -84,7 +84,32 @@ $endpoint = Get-PnpDevice -PresentOnly -Class AudioEndpoint -InstanceId "SWD\MMD
 if ($endpoint.Status -ne 'OK' -or $endpoint.FriendlyName -notmatch ' \((ecifircas|Ecifircas) Audio\)$') {
     throw 'Select the ecifircas Audio render endpoint on this test machine.'
 }
-if (Test-Path -LiteralPath $root) { throw 'The native lab service directory already exists. Review any retained files before reinstalling.' }
+function Preserve-ServiceArchive([string]$path) {
+    $directory = Get-Item -LiteralPath $path -Force
+    if (-not $directory.PSIsContainer -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The old service folder is redirected. Review it before reinstalling.'
+    }
+    $acl = $directory.GetAccessControl()
+    $trusted = @('S-1-5-32-544','S-1-5-18')
+    if (-not $acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted) {
+        throw 'The old service folder has unexpected permissions.'
+    }
+    foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trusted) {
+            throw 'The old service folder permits unexpected access.'
+        }
+    }
+    foreach ($file in $directory.GetFileSystemInfos()) {
+        if (($file.Attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) -or
+            $file.Name -notmatch '^(?:capture-update-[a-f0-9]{32}\.(?:backup|json)|performance-[a-f0-9]{32}(?:\.\d+)?\.(?:accepted|candidate|rollback)(?:\.backup)?)$') {
+            throw 'The service folder still contains other files. Finish removal before reinstalling.'
+        }
+    }
+    $archive = $path + '.saved-' + [Guid]::NewGuid().ToString('N')
+    [IO.Directory]::Move($path,$archive)
+    Write-Output "Saved the previous service backups in $archive"
+}
+if (Test-Path -LiteralPath $root) { Preserve-ServiceArchive $root }
 
 # The service runs as LocalSystem. Protect its image from changes by normal users.
 $acl = [Security.AccessControl.DirectorySecurity]::new()

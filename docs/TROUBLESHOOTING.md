@@ -27,8 +27,7 @@ In the next desktop build, try these checks with continuous music:
    reconnect, then listen to the same section again.
 5. Keep the steadier setting. Use Undo if the change made playback worse.
 
-The published native preview 4 has fixed quality and no buffering selector.
-Its available checks are the Windows output, source playback and radio link.
+In USB mode, open **Diagnostics** and save a snapshot after the dropout. Include the codec and what you heard when reporting it.
 
 ## If a USB adapter is not listed
 

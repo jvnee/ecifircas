@@ -56,3 +56,25 @@ fn parses_classic_link_rssi_for_the_requested_handle() {
         Some(Err(EventError::Status(0x11)))
     );
 }
+
+#[test]
+fn reads_only_the_requested_classic_channel_map() {
+    let read = bt_hci::link::ReadAfhMap(0x123);
+    assert_eq!(read.packet(), [6, 20, 2, 35, 1]);
+    let mut event = [
+        14, 17, 1, 6, 20, 0, 35, 1, 1, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127,
+    ];
+    let map = read.response(&event).unwrap().unwrap().unwrap();
+    assert_eq!(map.iter().map(|v| v.count_ones()).sum::<u32>(), 79);
+    assert_eq!(read.response(&event[..18]), None);
+    event[18] = 128;
+    assert_eq!(read.response(&event), None);
+    event[8] = 0;
+    assert_eq!(read.response(&event), Some(Ok(None)));
+    event[6] = 36;
+    assert_eq!(read.response(&event), None);
+    assert_eq!(
+        read.response(&[14, 4, 1, 6, 20, 1]),
+        Some(Err(EventError::Status(1)))
+    );
+}

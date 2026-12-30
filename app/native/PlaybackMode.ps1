@@ -45,7 +45,18 @@ if ($Action -eq 'SuspendNative' -and -not $mode) {
     if (-not $trustRecord.Instance) { $trustRecord.Instance=$mode.Instance }
     $trustRecord.UsbMode=$mode;Save-NativeRecovery
 }
-if (-not $mode -and $Action -eq 'ResumeNative') { 'Native playback is already selected.';return }
+if (-not $mode -and $Action -eq 'ResumeNative') {
+    if ($existing.Status -eq 'Stopped') {
+        $image = Get-ItemPropertyValue -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName" -Name ImagePath
+        $binary = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Ecifircas Native Lab\profile-service.exe'
+        if (-not $image.StartsWith(('"' + $binary + '" --service-lab-endpoint '),[StringComparison]::OrdinalIgnoreCase) -or
+            -not [EcifircasDeviceSetup]::BoundHeadset() -or -not [EcifircasDeviceSetup]::HasRenderOutput()) {
+            throw 'The installed playback service needs repair.'
+        }
+        Start-Service -Name $serviceName -ErrorAction Stop
+    }
+    'Native playback is already selected.';return
+}
 if ($mode.Instance -ine $trustRecord.Instance -or $mode.NativeInf -notmatch '^oem[0-9]+\.inf$' -or $mode.NativeHash -notmatch '^[a-fA-F0-9]{64}$' -or $mode.StartMode -notin 'Auto','Manual','Disabled' -or $mode.WasRunning -isnot [bool] -or $mode.Phase -notin 'PreparingUsb','Usb','RecoveryRequired') { throw 'The saved mode switch needs manual recovery.' }
 $nativeInf=Join-Path $windowsInf $mode.NativeInf
 if ((Get-FileHash -LiteralPath $nativeInf -Algorithm SHA256).Hash -ne $mode.NativeHash) { throw 'The installed native driver changed. Mode switching was stopped.' }

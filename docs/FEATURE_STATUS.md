@@ -1,9 +1,7 @@
 # Feature status
 
-Preview 6 includes the updated desktop and codec controls. The notes below
-separate completed checks from unresolved hardware acceptance. The latest native
-clock-recovery runtime passed a 90-second XM5 check with no new loss/reset
-counters; this does not replace the other checks listed here.
+For a quick overview, see [codecs](../README.md#codecs) and [hardware compatibility](COMPATIBILITY.md).
+These notes cover earlier tests on the WH-1000XM5 and the remaining issues.
 
 ## Native Windows playback
 
@@ -23,7 +21,7 @@ On the WH-1000XM5/UGREEN Barrot combination, live quality changes matched
 330/660/990 kbps. Format checks covered 44.1/48/88.2/96 kHz, and a full-minute
 990 kbps listening repeat was steady with clean buffer counters. Automatic
 quality dropped to 330 kbps under a weak link and playback recovered when the
-listener returned. Quality then rose to 660 kbps with clean measured windows.
+headphones came back into range. Quality then rose to 660 kbps with clean measured windows.
 Stable, Balanced and Responsive latency presets passed longer listening checks
 on this combination, with no reported clicks after the initial setting-change gap.
 
@@ -63,7 +61,7 @@ audio. The packet-budget 154 kbps target passed steady, clear music playback on 
 Clean delivery counters alone do not establish a listening pass.
 
 Native SBC XQ at bitpool 27 became steady after startup jitters. At bitpool 38,
-the listener heard jitters and a major lag despite clean send counters. The
+playback stuttered and fell behind despite clean send counters. The
 higher-rate XQ setting has not passed receiver acceptance.
 The USB source now requests the explicit SBC override range during negotiation.
 On the XM5/UGREEN combination, ordinary USB SBC at bitpool 51 and 53 passed
@@ -100,8 +98,7 @@ Normal complete-frame playback was restored after each comparison. Offline
 256 kbps LATM output decoded with exact sample counts, correct signal levels
 and stereo separation, but that is not a 256 kbps hardware acceptance result.
 Fragmentation is not used as a playback fallback.
-The later 90 kHz fragment-clock comparison was stopped after the listener
-reported the headphones powering off. Windows Bluetooth was restored. Live
+We stopped testing the 90 kHz fragment clock when the headphones powered off. Windows Bluetooth was restored. Live
 AAC fragmentation entry points were then removed from the playback engine;
 only offline fixtures retain that experiment. A headset firmware fault is
 unconfirmed, and no further live fragmentation test is accepted for release.
@@ -134,8 +131,7 @@ Windows volume passed the USB listening check. Headset double-tap pause/play is
 separate from Windows speaker mute, which still needs its USB check.
 
 USB EQ passed a temporary -6 dB preamp reduction and clean restoration of the
-previous curve. The listener confirmed both level changes; measured PCM levels
-also matched the requested attenuation. No pairing change was needed.
+previous curve. Both changes were audible. Measured PCM levels matched the requested attenuation. No pairing change was needed.
 
 USB LDAC keeps packet duration constant across live quality changes, and a full
 encoded queue retains its pending audio instead of dropping it. Reconnect
@@ -150,5 +146,5 @@ establish USB high-rate compatibility.
 The separate USB app implements the other codecs listed in the README.
 aptX Adaptive/LL, aptX LL, FastStream, LC3, LE Audio and Auracast are not implemented.
 Update checks open the official download page; they do not install drivers
-silently. Windows manages AFH. The native diagnostic viewer exposes profile
+silently. Windows manages frequency hopping in native mode. USB diagnostics can read the adapter’s hopping map. The native diagnostic viewer exposes profile
 events, without raw HCI capture or radio controls.

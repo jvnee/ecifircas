@@ -1,14 +1,11 @@
 # USB playback
 
-These instructions cover the preview 6 USB and desktop bundle. USB playback is
-experimental; check the supported-radio notes before taking over your adapter.
+Open the installer, or extract the portable ZIP and run **Start.exe**. USB mode temporarily takes over one adapter. If your keyboard or mouse uses Bluetooth, have a wired alternative ready.
 
-Extract the whole desktop bundle first. Keep its folders together so the mode buttons can find both apps.
-
-1. Open `usb/ecifircas.exe`.
-2. Open the gear, then **Connection**. Choose your physical Bluetooth adapter and headphones. Pair the headphones in Windows first if they are not listed. **First time with USB?** opens the same instructions inside the app.
-3. Disconnect the headphones in Windows Bluetooth. For your first USB connection, put them in pairing mode and choose **Pair and play**. Approve the Windows administrator prompt for playback setup. The app continues the selected action after installation; if you cancelled a prompt, retry **Pair and play**.
-4. Play music through your usual Windows audio output. Start with SBC's safe preset, or choose LDAC if your headphones support it.
+1. Choose **USB playback**. Check the detected adapter name and USB hardware ID. Select a listed adapter. If you connect a different dongle, choose **Refresh adapters**. Unlisted devices stay with Windows.
+2. Choose **Continue**, then open USB playback. If native playback is active, **Switch to USB** asks Windows to release it first.
+3. Confirm the adapter and headphones in **Connection**. A USB window that was already open keeps its existing selection. Use **Connect and play** for a saved USB pairing. For a new pairing, put the headphones in pairing mode and use **Pair and play**. Pairing can replace the Windows pairing.
+4. Approve the Windows prompt and start music. When finished, select **Restore Windows Bluetooth** before unplugging the adapter.
 
 USB playback does not require the native test-signed drivers, Windows Test Mode, or disabling Secure Boot. It does need a supported Bluetooth controller and administrator approval to change that controller's driver. Some controllers need firmware initialization that this preview does not yet provide.
 
@@ -72,3 +69,11 @@ app. Restore call audio reverses the profiles changed by ecifircas.
 See the [guard details](https://github.com/jvnee/ecifircas/blob/main/docs/HFP_GUARD.md)
 and [upgrade instructions](https://github.com/jvnee/ecifircas/blob/main/docs/UPGRADING.md)
 before replacing an older native installation.
+
+## Check the connection
+
+Open **Diagnostics** during USB playback. Refresh after a dropout to see the connection steps, recent bitrate and signal readings. The signal number is relative to the controller’s preferred range. A negative value means the signal is below that range.
+
+If the adapter reports its frequency hopping map, choose your 2.4 GHz Wi-Fi channel to estimate how many Bluetooth channels overlap a 20 MHz Wi-Fi channel. This cannot tell you whether Wi-Fi caused a dropout. The controller still chooses which channels to use.
+
+**Save snapshot** writes the displayed measurements to a text file. Review it before sharing. The local log may include device details, so the save button is unavailable in that view.

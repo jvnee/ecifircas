@@ -1,8 +1,7 @@
 # Build status
 
-The current release is `v0.1.0-preview.6` for Windows 11 x64. It includes the
-updated desktop and native clock-recovery correction. Experimental codecs and
-new hardware combinations still need receiver checks.
+[Preview 7](https://github.com/jvnee/ecifircas/releases/tag/v0.1.0-preview.7) includes both playback modes for Windows 11 x64.
+Start with [setup](SETUP.md) or check [adapter compatibility](COMPATIBILITY.md).
 
 ## Native playback
 
@@ -10,7 +9,7 @@ ecifircas adds a Windows audio output and a Bluetooth audio profile. Its service
 encodes LDAC in the background while Windows keeps the adapter and pairing.
 The desktop app handles setup, settings and diagnostics.
 
-The published native path uses the 990 kbps preset. It has been tested at
+The high LDAC preset reaches 990 kbps. It has been tested at
 48 kHz stereo with a WH-1000XM5 and UGREEN Barrot `33FA:0010` adapter on one PC.
 LDAC remains lossy at this preset.
 
@@ -65,8 +64,6 @@ to reproduce a hands-free codec.
 
 ## Source checks
 
-All 232 Rust tests passed in default and release modes. Doc tests and Clippy
-with warnings denied passed. The original test/check files were preserved.
 Windows checks cover recovery, runtime integrity, device identity, battery
 matching, stale measurements, UI state and tray cleanup. GitHub runs the checks
 on each push.
